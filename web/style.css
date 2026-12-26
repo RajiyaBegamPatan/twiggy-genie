@@ -74,11 +74,8 @@ button:disabled { cursor: default; opacity: .5; }
   background: var(--brass); container-type: inline-size;
   box-shadow: 0 .28em .7em rgb(40 18 0 / .5), inset 0 0 0 1px rgb(255 246 214 / .55);
 }
-.bowl svg { position: absolute; inset: 6.5%; width: 87%; height: 87%; border-radius: 50%; }
-.bowl::after { content: ""; position: absolute; inset: 6.5%; border-radius: 50%; box-shadow: inset 0 5cqi 8cqi rgb(40 14 0 / .55), inset 0 -2cqi 3cqi rgb(255 230 180 / .25); }
-.bowl.open { background: none; box-shadow: none; }
-.bowl.open svg { overflow: visible; border-radius: 0; scale: 1.12; }
-.bowl.open::after { display: none; }
+.bowl img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
+.bowl::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(255 240 200 / .35), inset 0 -2cqi 5cqi rgb(40 14 0 / .3); }
 .place .bowl { animation: set-down .45s var(--spring) backwards; }
 @keyframes set-down { from { scale: 1.35; opacity: 0; } }
 .first-look .place .bowl { animation-delay: calc(.1s + var(--i) * 70ms); }
@@ -234,6 +231,9 @@ dialog .chips label:has(:focus-visible) { outline-color: var(--aubergine); }
 .foot { display: flex; gap: 1.5rem; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .actions { display: flex; gap: .7rem; }
+
+.fine { margin: 1.1rem 0 0; font-size: .875rem; color: #cdb9d4; }
+
 
 /* the big plate on the first screen becomes the small one in the cart */
 #hero-plate { view-transition-name: thali; }

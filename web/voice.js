@@ -1,4 +1,5 @@
-// Voice, using what the browser already has: speech to text, and reading aloud.
+// Voice. The browser turns speech into text. Our server reads answers aloud with an ElevenLabs voice,
+// and the browser's own voice takes over if that isn't available.
 // It never listens while it speaks. Otherwise it could hear Genie's own "reply yes" and order food.
 
 const Recogniser = () => window.SpeechRecognition ?? window.webkitSpeechRecognition;
@@ -48,17 +49,45 @@ export function drop() {
 }
 
 let speech = 0;
+let player = null;
+const LONGEST = 600; // the most our server reads in one go
 
-/** Read text aloud, sentence by sentence, because Chrome cuts off long ones. */
-export function speak(text, language, onStart, onEnd) {
+/** Say numbers and prices the way people do. */
+const sayable = (text) => text
+  .replace(/₹\s?(\d+(?:,\d+)*)/g, (_, n) => `${n.replaceAll(",", "")} rupees`)
+  .replace(/(\d+) x /g, "$1 ")
+  .replace(/[*#•]/g, "");
+
+/** Read text aloud. Nothing plays if hush() is called while the voice is still on its way. */
+export async function speak(text, language, onStart, onEnd) {
   hush();
-  if (!window.speechSynthesis) return;
   const mine = ++speech;
+  const words = sayable(text).trim();
+  try {
+    if (words.length > LONGEST) throw new Error("too long");
+    const response = await fetch("/api/speech", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: words, language: language.slice(0, 2) }),
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!response.ok) throw new Error("no voice");
+    const sound = URL.createObjectURL(await response.blob());
+    if (mine !== speech) return URL.revokeObjectURL(sound);
+    player = new Audio(sound);
+    player.onended = player.onerror = () => { URL.revokeObjectURL(sound); if (mine === speech) onEnd(); };
+    await player.play();
+    if (mine === speech) onStart();
+  } catch {
+    if (mine === speech) browserSpeak(words, language, mine, onStart, onEnd);
+  }
+}
+
+/** The backup voice. Sentence by sentence, because Chrome cuts off long ones. */
+function browserSpeak(text, language, mine, onStart, onEnd) {
+  if (!window.speechSynthesis) return;
   const voice = speechSynthesis.getVoices().find((v) => v.lang.replace("_", "-") === language);
   const sentences = text
-    .replace(/₹\s?(\d+(?:,\d+)*)/g, (_, n) => `${n.replaceAll(",", "")} rupees`)
-    .replace(/(\d+) x /g, "$1 ")
-    .replace(/[*#•]/g, "")
     .split(/(?<=[.!?।])\s+|\n+/)
     .filter((s) => /[\p{L}\d]/u.test(s));
   sentences.forEach((sentence, i) => {
@@ -74,5 +103,7 @@ export function speak(text, language, onStart, onEnd) {
 
 export function hush() {
   speech++;
+  player?.pause();
+  player = null;
   window.speechSynthesis?.cancel();
 }

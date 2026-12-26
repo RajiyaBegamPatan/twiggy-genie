@@ -149,8 +149,11 @@ kitchen: aubergine, turmeric, brass and the pink of a restaurant bill.
 
 - The first screen shows only dishes you can eat. Take dairy off, and the bowls that contain it are swapped out.
 - The live cart is the same thali. It fills up as Genie adds food.
-- Every dish is drawn by code in `web/plate.js`, so there are no photos to load or license.
-- **Voice** (`web/voice.js`) uses the browser's own speech features, so it needs no key and costs nothing. Tap the
+- Each of the 46 kinds of dish has a photo in `web/dishes`, made with OpenAI's gpt-image-2. We checked them against the
+  menu data, so a dish listed without nuts isn't shown with nuts. The first screen says they are AI-made.
+- **Voice** (`web/voice.js`) listens with the browser's own speech feature. Answers are read aloud by an ElevenLabs voice
+  through `POST /api/speech`, which keeps the key on the server and has a daily limit. If there is no key or no credit
+  left, the browser's own voice is used. Tap the
   microphone and speak. A spoken message gets a spoken answer. The page never listens while Genie speaks, or it could
   hear "reply yes" and order by itself. Browsers without speech recognition don't show the microphone. In Chrome, the
   audio goes to Google to be turned into text.
@@ -258,5 +261,6 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Redesigned the website and drew the food illustrations in code |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Tested the live site against the brief and fixed five problems it found: allergy words, "ha ha", vague requests, search and password guessing |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Wrote ARCHITECTURE.md and most of this README, and checked them against the code |
+| 26 Dec 2026 | Claude Code (Claude Opus 5.6), gpt-image-2 | Replaced the drawn dishes with AI-made photos, and added the ElevenLabs voice |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Compared gpt-6-luna with Gemini on the evals and made it the main model |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Added voice, and Hinglish and Hindi support, with their tests |

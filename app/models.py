@@ -49,6 +49,17 @@ class LoginFailure(Base):
     at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
 
 
+class SpokenText(Base):
+    """How much text was read aloud, to keep the voice within its daily limit."""
+
+    __tablename__ = "spoken_texts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    characters: Mapped[int]
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+
+
 class Restaurant(Base):
     __tablename__ = "restaurants"
 

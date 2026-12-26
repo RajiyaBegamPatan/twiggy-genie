@@ -22,6 +22,12 @@ class Settings(BaseSettings):
         "groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b"
     )
 
+    # Genie's voice. Without a key, the browser's own voice is used.
+    elevenlabs_api_key: str = ""
+    elevenlabs_voice_id: str = "EXAVITQu4vr4xnSDxMaL"  # "Sarah", one of their standard voices
+    voice_characters_a_day: int = 6000  # for the whole site
+    voice_characters_a_day_each: int = 2500  # for one user
+
     # Business rules
     high_value_limit: int = 2000  # rupees; above this we must ask the user again
     confirmation_minutes: int = 10  # how long a confirmation id stays valid

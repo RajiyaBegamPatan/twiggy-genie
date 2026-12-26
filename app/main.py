@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
-from app.api import auth, chat, commerce
+from app.api import auth, chat, commerce, speech
 from app.config import get_settings
 from app.errors import TwiggyError
 from app.mcp_server import McpEndpoint, build_mcp_server
@@ -41,6 +41,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(commerce.router)
     app.include_router(chat.router)
+    app.include_router(speech.router)
     app.state.mcp = mcp_endpoint  # Genie talks to our MCP server through this
     # Both spellings, because a redirect would make some clients drop the token.
     app.router.routes.append(Route("/mcp", endpoint=mcp_endpoint))

@@ -504,7 +504,7 @@ function readAloud(answer, language) {
   const dishes = [...answer.querySelectorAll(".offer")].map((card) =>
     ["name", "from"].map((part) => card.querySelector(`.${part}`).textContent).join(", ") + `, ${card.querySelector(".buy").firstChild.textContent}.`);
   speak([...said, ...dishes].join("\n"), language === "hinglish" ? "hi-IN" : "en-IN",
-    () => voiceLine("Genie is speaking…", "Stop", quiet), () => voiceLine());
+    () => voiceLine("Genie is speaking, in an AI voice…", "Stop", quiet), () => voiceLine());
 }
 
 // ---------- start ----------
