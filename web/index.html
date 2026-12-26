@@ -2,18 +2,20 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Twiggy Genie</title>
-  <meta name="description" content="Order food by chatting with Genie, or from your own AI assistant.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f5a3c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23f7b718'/%3E%3C/svg%3E">
+  <meta name="description" content="Order food by chatting. Genie leaves out everything you can't eat.">
+  <meta name="theme-color" content="#2b1331">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%232b1331'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%23d9a94e'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23f5b71f'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&family=Mukta:wght@400;500;700;800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..800&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="top">
-    <strong class="brand">Twiggy Genie</strong>
+    <strong class="brand" translate="no"><i aria-hidden="true"></i>Twiggy Genie</strong>
+    <button class="link" id="open-login">Log in</button>
     <nav id="nav" hidden>
       <button class="link" id="open-profile"></button>
       <button class="link" id="open-connect">Connect your AI</button>
@@ -21,56 +23,65 @@
     </nav>
   </header>
 
-  <!-- First visit: the profile, written as a sentence -->
+  <!-- First visit: the profile, written as a sentence. The plate only shows what you can eat. -->
   <main id="welcome" hidden>
-    <form id="start" class="sentence">
-      <p>
+    <form id="start">
+      <h1>Dinner, minus everything you can’t eat</h1>
+      <p class="sentence">
         I eat
         <select name="diet" aria-label="Diet">
           <option value="veg">vegetarian</option>
           <option value="jain">Jain</option>
           <option value="eggetarian">vegetarian and egg</option>
-          <option value="nonveg">all kinds of</option>
+          <option value="nonveg">every kind of</option>
         </select>
         food in
         <select name="city" aria-label="City"></select>
         and usually spend up to
-        <span class="nowrap">₹<input name="budget" type="number" min="1" max="100000" value="500" aria-label="Usual budget in rupees">.</span>
+        <span class="nowrap">₹<input name="budget" type="number" inputmode="numeric" min="1" max="100000" value="500" aria-label="Usual budget in rupees"></span>
       </p>
       <fieldset>
-        <legend>Never give me anything with</legend>
+        <legend>Take these off my plate</legend>
         <div class="chips" data-allergens></div>
       </fieldset>
       <p class="error" role="alert"></p>
-      <button class="primary">Start ordering</button>
-      <p class="small">No sign-up needed. <button type="button" class="link" id="open-login">Log in</button> if you have an account.</p>
+      <div class="go">
+        <button class="primary big">Start ordering</button>
+        <p id="safe-count" role="status"></p>
+      </div>
     </form>
+    <div class="stage" aria-hidden="true"><div class="thali" id="hero-plate"></div></div>
   </main>
 
   <main id="app" hidden>
     <section class="chat" aria-label="Chat with Genie">
-      <div id="log" role="log" aria-live="polite"></div>
+      <div id="log" role="log" aria-live="polite" tabindex="-1"></div>
       <form id="composer">
         <label class="sr" for="message">Message to Genie</label>
-        <textarea id="message" rows="1" maxlength="1000" placeholder="What would you like to eat?"></textarea>
-        <button class="primary" id="send">Send</button>
+        <textarea id="message" rows="1" maxlength="1000" placeholder="Tell Genie what you feel like eating…"></textarea>
+        <button class="primary" id="send" aria-label="Send">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.5 11.5 12 5l6.5 6.5"/></svg>
+        </button>
       </form>
     </section>
 
-    <aside class="bill" id="bill" aria-label="Your cart">
-      <button class="bill-head" id="bill-toggle" aria-expanded="false" aria-controls="bill-body">
-        <span id="bill-title">Your cart</span><span id="bill-sum"></span>
+    <aside class="cart" id="cart" aria-label="Your plate">
+      <button class="cart-head" id="cart-toggle" aria-expanded="false" aria-controls="cart-body">
+        <span id="cart-title">Your plate</span><span id="cart-sum"></span>
       </button>
-      <div id="bill-body"></div>
+      <div id="cart-body">
+        <div class="thali" id="cart-plate"></div>
+        <div id="slip"></div>
+      </div>
     </aside>
   </main>
 
-  <dialog id="profile-dialog">
+  <dialog id="profile-dialog" aria-labelledby="profile-title">
     <form id="profile-form">
-      <h2>Your profile</h2>
-      <p class="small">Genie checks every dish against this. It can't be changed from the chat.</p>
-      <label>Name <input name="name" required maxlength="80"></label>
-      <label>Delivery address <input name="address" required minlength="3" maxlength="300"></label>
+      <h2 id="profile-title">Your profile</h2>
+      <p class="small">Genie checks every dish against this. It can’t be changed from the chat.</p>
+      <label>Name <input name="name" required maxlength="80" autocomplete="name"></label>
+      <label>Delivery address <input name="address" required minlength="3" maxlength="300" autocomplete="street-address"></label>
       <div class="pair">
         <label>City <select name="city"></select></label>
         <label>Diet
@@ -80,26 +91,26 @@
           </select>
         </label>
       </div>
-      <label>Usual budget in rupees <input name="budget" type="number" min="1" max="100000"></label>
+      <label>Usual budget in rupees <input name="budget" type="number" inputmode="numeric" min="1" max="100000"></label>
       <fieldset><legend>Never give me anything with</legend><div class="chips" data-allergens></div></fieldset>
       <p class="error" role="alert"></p>
       <div class="actions"><button class="primary">Save profile</button><button type="button" class="plain" data-close>Close</button></div>
-      <p class="small"><button type="button" class="link" id="open-signup">Create an account</button><button type="button" class="link" id="logout">Log out</button></p>
+      <p class="small foot"><button type="button" class="link" id="open-signup">Create an account</button><button type="button" class="link" id="logout">Log out</button></p>
     </form>
   </dialog>
 
-  <dialog id="account-dialog">
+  <dialog id="account-dialog" aria-labelledby="account-title">
     <form id="account-form">
       <h2 id="account-title"></h2>
-      <label>Email <input name="email" type="email" required autocomplete="email"></label>
+      <label>Email <input name="email" type="email" required autocomplete="email" spellcheck="false"></label>
       <label>Password <input name="password" type="password" required minlength="8" maxlength="128"></label>
       <p class="error" role="alert"></p>
       <div class="actions"><button class="primary" id="account-submit"></button><button type="button" class="plain" data-close>Close</button></div>
     </form>
   </dialog>
 
-  <dialog id="connect-dialog">
-    <h2>Order from your own AI assistant</h2>
+  <dialog id="connect-dialog" aria-labelledby="connect-title">
+    <h2 id="connect-title">Order from your own AI assistant</h2>
     <p>Add this as an MCP server in Claude, Cursor or any assistant that supports MCP. It uses this profile, with the same safety checks.</p>
     <label>Server address <input id="mcp-url" readonly></label>
     <label>Header <input id="mcp-header" readonly value="Create a token to see this"></label>

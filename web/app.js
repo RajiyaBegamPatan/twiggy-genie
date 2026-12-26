@@ -1,12 +1,20 @@
 // Genie's web page. Text from the server is always added as text, never as HTML.
 
+import { canEat, safePlate, serving, setPlate } from "./plate.js";
+
 const $ = (id) => document.getElementById(id);
 const rupees = (n) => "₹" + n.toLocaleString("en-IN");
 
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
 const ALLERGENS = { dairy: "dairy", egg: "egg", gluten: "gluten", peanut: "peanuts", shellfish: "shellfish", soy: "soy", tree_nut: "tree nuts" };
 const DIETS = { veg: "Vegetarian", jain: "Jain", eggetarian: "Vegetarian and egg", nonveg: "Eats everything" };
-const EXAMPLES = ["Something spicy under ₹300, no peanuts", "A light dinner in 30 minutes", "Masala dosa for two", "Get my usual"];
+// What to say, and which pictures could go with it. The first one this person can eat is shown.
+const EXAMPLES = {
+  "Something spicy under ₹300": ["Kadai Paneer", "Schezwan Fried Rice", "Millet Khichdi"],
+  "A light dinner in 30 minutes": ["Quinoa Salad", "Sprouts Chaat"],
+  "Masala dosa for two": ["Masala Dosa", "Idli Sambar"],
+  "Get my usual": ["Dal Makhani", "Veg Dum Biryani", "Jeera Rice"],
+};
 const STAGES = { PLACED: "Placed", ACCEPTED: "Accepted", PREPARING: "Cooking", OUT_FOR_DELIVERY: "On the way", DELIVERED: "Delivered" };
 const TOOLS = {
   search_restaurants: "Searching restaurants", get_menu: "Reading the menu", add_to_cart: "Adding to your cart",
@@ -18,6 +26,7 @@ let profile = null;
 let chatId = null;
 let busy = false;
 let stamped = null; // the order whose bill is on show, until the cart changes
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const live = new Map(); // order id -> { source, card }
 
 /** el("p", "small", "Hello", child…) */
@@ -85,22 +94,44 @@ function showProfile(next) {
 
 async function enter(next) {
   showProfile(next);
-  $("welcome").hidden = true;
-  $("app").hidden = $("nav").hidden = false;
-  newChat();
-  renderBill(await api("GET", "/api/cart"));
+  const cart = await api("GET", "/api/cart");
+  const show = () => {
+    $("welcome").hidden = $("open-login").hidden = true;
+    $("app").hidden = $("nav").hidden = false;
+    newChat();
+    renderBill(cart);
+  };
+  // The big plate shrinks into the cart, in browsers that can do it.
+  if (document.startViewTransition && !calm.matches && !$("welcome").hidden) await document.startViewTransition(show).updateCallbackDone;
+  else show();
   const orders = await api("GET", "/api/orders");
   const active = orders.find((o) => !["DELIVERED", "CANCELLED"].includes(o.status));
   if (active) follow(active);
-  $("message").focus();
+  if (matchMedia("(pointer: fine)").matches) $("message").focus();
 }
 
 function leave() {
   for (const { source } of live.values()) source.close();
   live.clear();
-  $("welcome").hidden = false;
+  $("welcome").hidden = $("open-login").hidden = false;
   $("app").hidden = $("nav").hidden = true;
+  showSafe();
 }
+
+/** The first screen: keep the plate and the count in step with what you've picked. */
+let counting = 0;
+async function showSafe(event) {
+  const chosen = readProfile($("start"));
+  safePlate($("hero-plate"), chosen, event?.target.name === "diet");
+  const mine = ++counting;
+  await new Promise((resolve) => setTimeout(resolve, 120)); // wait for quick clicks to finish
+  if (mine !== counting) return;
+  try {
+    const { safe, total } = await api("POST", "/api/safe-count", { diet: chosen.diet, allergens: chosen.allergens, city: chosen.city });
+    if (mine === counting) $("safe-count").replaceChildren(el("b", "", safe.toLocaleString("en-IN")), ` of ${total} dishes open in ${chosen.city} are safe for you`);
+  } catch { $("safe-count").textContent = ""; }
+}
+$("start").addEventListener("change", showSafe);
 
 onSubmit($("start"), async (form) => enter(await api("POST", "/api/auth/guest", readProfile(form))));
 onSubmit($("profile-form"), async (form) => {
@@ -168,10 +199,13 @@ $("make-token").addEventListener("click", async () => {
 });
 
 // ---------- the bill ----------
-$("bill-toggle").addEventListener("click", () => {
-  const open = $("bill").classList.toggle("open");
-  $("bill-toggle").setAttribute("aria-expanded", open);
+$("cart-toggle").addEventListener("click", () => {
+  const open = $("cart").classList.toggle("open");
+  $("cart-toggle").setAttribute("aria-expanded", open);
 });
+
+/** Two dosas take two places on the plate. */
+const onPlate = (items) => items.flatMap((item) => Array(Math.min(item.quantity, 8)).fill(item.name));
 
 function billLines(items, editable) {
   return el("ul", "", ...items.map((item) => {
@@ -181,28 +215,27 @@ function billLines(items, editable) {
       const more = button("", "+", () => setQuantity(item, item.quantity + 1));
       less.ariaLabel = `One less ${item.name}`;
       more.ariaLabel = `One more ${item.name}`;
-      qty.append(less, String(item.quantity), more);
+      qty.append(less, el("b", "", String(item.quantity)), more);
     } else qty.append(`${item.quantity} × ${rupees(item.unit_price)}`);
-    return el("li", "", el("span", "dish hand", item.name), el("span", "money hand", rupees(item.line_total)), qty);
+    return el("li", "", el("span", "dish", item.name), el("span", "money", rupees(item.line_total)), qty);
   }));
 }
-const totalLine = (total) => el("p", "total", el("span", "", "Total"), el("span", "hand", rupees(total)));
+const totalLine = (total) => el("p", "total", el("span", "", "Total"), rupees(total));
 
 function renderBill(cart) {
   stamped = null;
   const count = cart.items.reduce((sum, item) => sum + item.quantity, 0);
-  $("bill-title").textContent = cart.restaurant_name ?? "Your cart";
-  $("bill-sum").textContent = count ? `${count} ${count === 1 ? "item" : "items"}, ${rupees(cart.total)}` : "Empty";
+  setPlate($("cart-plate"), onPlate(cart.items));
+  $("cart-title").textContent = cart.restaurant_name ?? "Your plate";
+  $("cart-sum").textContent = count ? `${count} ${count === 1 ? "item" : "items"}, ${rupees(cart.total)}` : "Empty";
   if (!count) {
-    $("bill-body").replaceChildren(el("p", "", "Nothing here yet. Tell Genie what you feel like eating."));
+    $("slip").replaceChildren(el("p", "hint", el("b", "", "Your plate is empty"), "Tell Genie what you feel like, and it fills up here."));
     return;
   }
   const order = button("primary", "Preview order", () => send("Preview my order"));
   order.disabled = busy;
-  $("bill-body").replaceChildren(
-    billLines(cart.items, true), totalLine(cart.total),
-    el("p", "", `Arrives in about ${cart.eta_minutes} minutes.`), order,
-  );
+  $("slip").replaceChildren(el("div", "paper", el("h3", "", cart.restaurant_name),
+    billLines(cart.items, true), totalLine(cart.total), el("p", "", `Arrives in about ${cart.eta_minutes} minutes`), order));
 }
 
 async function setQuantity(item, quantity) {
@@ -215,13 +248,13 @@ async function setQuantity(item, quantity) {
 function stampBill(order) {
   stamped = order.order_id;
   const cancelled = order.status === "CANCELLED";
-  $("bill-title").textContent = order.restaurant_name;
-  $("bill-sum").textContent = cancelled ? "Cancelled" : `Ordered, ${rupees(order.total)}`;
-  $("bill-body").replaceChildren(
+  setPlate($("cart-plate"), onPlate(order.items));
+  $("cart-title").textContent = order.restaurant_name;
+  $("cart-sum").textContent = cancelled ? "Cancelled" : `Ordered, ${rupees(order.total)}`;
+  $("slip").replaceChildren(el("div", "paper", el("h3", "", order.restaurant_name),
     billLines(order.items, false), totalLine(order.total),
     el("p", cancelled ? "stamp off" : "stamp", cancelled ? "Cancelled" : "Ordered"),
-    el("p", "", `To ${order.address}`),
-  );
+    el("p", "", `To ${order.address}`)));
 }
 
 // ---------- live order tracking ----------
@@ -255,7 +288,7 @@ function drawTrack(order) {
     }));
   }
   if (cancelled || order.status === "DELIVERED") source.close();
-  scrollDown();
+  if (!$("log").querySelector(".examples")) scrollDown(); // a new chat should start at the top
 }
 
 function onOrder(order) {
@@ -270,8 +303,13 @@ function newChat() {
   chatId = null;
   for (const { source } of live.values()) source.close();
   live.clear();
-  $("log").replaceChildren(el("div", "examples", el("p", "", "What are you hungry for?"),
-    ...EXAMPLES.map((text) => button("", text, () => send(text)))));
+  const examples = Object.entries(EXAMPLES).map(([text, pictures]) => {
+    const b = button("", "", () => send(text));
+    const picture = pictures.find((name) => canEat(name, profile));
+    b.append(...(picture ? [serving(picture)] : []), text);
+    return b;
+  });
+  $("log").replaceChildren(el("div", "examples", el("h2", "", "What are you hungry for?"), el("div", "", ...examples)));
 }
 $("new-chat").addEventListener("click", () => { if (!busy) { newChat(); $("message").focus(); } });
 
@@ -288,6 +326,22 @@ function addGenie() {
       if (!words) root.append((words = el("p", "says")));
       // Some AI models add **bold** marks even when told not to.
       words.textContent = (words.textContent + text).trimStart().replaceAll("**", "");
+    },
+    /** Dishes Genie suggests, as cards. Their lines in the text would only repeat the cards. */
+    offer(dishes) {
+      const isListed = (line) => /^\s*([-•*]|\d+[.)])\s/.test(line) && dishes.some((d) => line.includes(d.name));
+      if (words) words.textContent = words.textContent.split("\n").filter((line) => !isListed(line)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+      const cards = dishes.map((d) => {
+        const spice = ["not spicy", "mild", "medium", "spicy", "very spicy", "fiery"][d.spice_level];
+        const card = button("offer", "", () => send(`Order the ${d.name} from ${d.restaurant_name}, ₹${d.price}`));
+        const mark = el("span", `mark ${d.veg_type}`);
+        mark.role = "img";
+        mark.ariaLabel = { veg: "Vegetarian", egg: "Contains egg", nonveg: "Non-vegetarian" }[d.veg_type];
+        card.append(serving(d.name), el("span", "name", mark, d.name), el("span", "from", d.restaurant_name),
+          el("span", "facts", `${d.eta_minutes} min, ${spice}, rated ${d.rating}`), el("span", "buy", rupees(d.price), el("span", "", "Order")));
+        return card;
+      });
+      root.append(el("div", "offers", ...cards));
     },
     step(event) {
       if (!steps.isConnected) root.append(steps);
@@ -308,7 +362,7 @@ function addGenie() {
 function setBusy(value) {
   busy = value;
   $("send").disabled = $("new-chat").disabled = value;
-  for (const b of document.querySelectorAll("#bill-body button")) b.disabled = value;
+  for (const b of document.querySelectorAll("#slip button, .offer")) b.disabled = value;
 }
 
 async function send(text) {
@@ -337,6 +391,7 @@ async function send(text) {
       if (event.type === "start") chatId = event.chat_id;
       else if (event.type === "text" || event.type === "error") answer.say(event.text);
       else if (event.type === "tool") answer.step(event);
+      else if (event.type === "suggestions") answer.offer(event.dishes);
       else if (event.type === "cart") renderBill(event.cart);
       else if (event.type === "preview") { preview = event.preview; renderBill(preview.cart); }
       else if (event.type === "order") onOrder(event.order);
@@ -392,5 +447,7 @@ box.addEventListener("keydown", (event) => {
 box.addEventListener("input", () => { box.style.height = ""; box.style.height = box.scrollHeight + 3 + "px"; });
 
 // ---------- start ----------
+$("hero-plate").classList.add("first-look");
+setTimeout(() => $("hero-plate").classList.remove("first-look"), 1400);
 try { await enter(await api("GET", "/api/me")); }
 catch (e) { leave(); if (e.status !== 401) $("start").querySelector(".error").textContent = e.message; }

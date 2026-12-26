@@ -94,6 +94,16 @@ If one is down or over its limit, the next one takes over in the same conversati
 **Known limit:** the free tiers allow few requests per minute (15 for each Gemini model). When many people chat at
 once, replies slow down, or Genie says it can't reach its AI model. Nothing is ordered in that case.
 
+## The website
+
+Plain HTML, CSS and JavaScript in `web/`, with no build step. The brief leaves the look open, so it comes from an Indian
+kitchen: aubergine, turmeric, brass and the pink of a restaurant bill.
+
+- The first screen shows only dishes you can eat. Take dairy off, and the bowls that contain it are swapped out.
+- The live cart is the same thali. It fills up as Genie adds food.
+- Every dish is drawn by code in `web/plate.js`, so there are no photos to load or license.
+- The typeface is Anek by Ek Type (SIL Open Font License), served by Google Fonts.
+
 ## Evals
 
 `python -X utf8 scripts/run_evals.py <url>` plays a customer through all 40 sample intents and checks the real carts
@@ -170,3 +180,4 @@ set `TEST_DATABASE_URL` and run `pytest`.
 |---|---|---|
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Studied the dataset, proposed the design, wrote the backend, MCP server and tests, and deployed to Vercel and Neon |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Wrote the Genie agent, the website, the evals and their tests, and fixed what the evals found |
+| 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Redesigned the website and drew the food illustrations in code |
