@@ -1,0 +1,389 @@
+// Genie's web page. Text from the server is always added as text, never as HTML.
+
+const $ = (id) => document.getElementById(id);
+const rupees = (n) => "₹" + n.toLocaleString("en-IN");
+
+const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
+const ALLERGENS = { dairy: "dairy", egg: "egg", gluten: "gluten", peanut: "peanuts", shellfish: "shellfish", soy: "soy", tree_nut: "tree nuts" };
+const DIETS = { veg: "Vegetarian", jain: "Jain", eggetarian: "Vegetarian and egg", nonveg: "Eats everything" };
+const EXAMPLES = ["Something spicy under ₹300, no peanuts", "A light dinner in 30 minutes", "Masala dosa for two", "Get my usual"];
+const STAGES = { PLACED: "Placed", ACCEPTED: "Accepted", PREPARING: "Cooking", OUT_FOR_DELIVERY: "On the way", DELIVERED: "Delivered" };
+const TOOLS = {
+  search_restaurants: "Searching restaurants", get_menu: "Reading the menu", add_to_cart: "Adding to your cart",
+  update_cart_item: "Changing your cart", view_cart: "Checking your cart", preview_order: "Preparing a preview",
+  place_order: "Placing your order", track_order: "Checking your order", cancel_order: "Cancelling your order",
+};
+
+let profile = null;
+let chatId = null;
+let busy = false;
+let stamped = null; // the order whose bill is on show, until the cart changes
+const live = new Map(); // order id -> { source, card }
+
+/** el("p", "small", "Hello", child…) */
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.filter((c) => c !== null && c !== undefined));
+  return node;
+}
+function button(className, label, onClick) {
+  const node = el("button", className, label);
+  node.type = "button";
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+async function api(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = response.status === 204 ? null : await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = Array.isArray(data?.detail) ? data.detail.map((d) => d.msg).join(". ") : null;
+    const error = new Error(data?.error?.message ?? detail ?? "Twiggy didn't answer. Check your connection and try again.");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+// ---------- profile and account ----------
+for (const box of document.querySelectorAll("[data-allergens]")) {
+  for (const [value, label] of Object.entries(ALLERGENS)) {
+    const input = el("input");
+    Object.assign(input, { type: "checkbox", name: "allergens", value });
+    box.append(el("label", "", input, label));
+  }
+}
+for (const select of document.querySelectorAll("select[name=city]")) select.append(...CITIES.map((c) => new Option(c)));
+
+function readProfile(form) {
+  const data = new FormData(form);
+  return { ...Object.fromEntries(data), allergens: data.getAll("allergens"), budget: Number(data.get("budget")) || null };
+}
+
+/** Run a form's action, and show what went wrong next to its button. */
+function onSubmit(form, action) {
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const error = form.querySelector(".error");
+    const submit = form.querySelector(".primary");
+    error.textContent = "";
+    submit.disabled = true;
+    try { await action(form); } catch (e) { error.textContent = e.message; } finally { submit.disabled = false; }
+  });
+}
+
+function showProfile(next) {
+  profile = next;
+  const avoid = profile.allergens.map((a) => ALLERGENS[a]);
+  $("open-profile").textContent = `${DIETS[profile.diet]}${avoid.length ? ", no " + avoid.join(", ") : ""}, ${profile.city}`;
+}
+
+async function enter(next) {
+  showProfile(next);
+  $("welcome").hidden = true;
+  $("app").hidden = $("nav").hidden = false;
+  newChat();
+  renderBill(await api("GET", "/api/cart"));
+  const orders = await api("GET", "/api/orders");
+  const active = orders.find((o) => !["DELIVERED", "CANCELLED"].includes(o.status));
+  if (active) follow(active);
+  $("message").focus();
+}
+
+function leave() {
+  for (const { source } of live.values()) source.close();
+  live.clear();
+  $("welcome").hidden = false;
+  $("app").hidden = $("nav").hidden = true;
+}
+
+onSubmit($("start"), async (form) => enter(await api("POST", "/api/auth/guest", readProfile(form))));
+onSubmit($("profile-form"), async (form) => {
+  showProfile(await api("PUT", "/api/me", readProfile(form)));
+  $("profile-dialog").close();
+});
+
+$("open-profile").addEventListener("click", () => {
+  const form = $("profile-form");
+  form.querySelector(".error").textContent = "";
+  for (const key of ["name", "address", "city", "diet", "budget"]) form.elements[key].value = profile[key] ?? "";
+  for (const box of form.querySelectorAll("[name=allergens]")) box.checked = profile.allergens.includes(box.value);
+  $("open-signup").hidden = !profile.email.endsWith(".invalid");
+  $("profile-dialog").showModal();
+});
+
+let accountMode = "login";
+function openAccount(mode) {
+  accountMode = mode;
+  const signup = mode === "signup";
+  $("profile-dialog").close();
+  $("account-form").reset();
+  $("account-form").querySelector(".error").textContent = "";
+  $("account-title").textContent = signup ? "Create an account" : "Log in";
+  $("account-submit").textContent = signup ? "Create account" : "Log in";
+  $("account-form").elements.password.autocomplete = signup ? "new-password" : "current-password";
+  $("account-dialog").showModal();
+}
+$("open-login").addEventListener("click", () => openAccount("login"));
+$("open-signup").addEventListener("click", () => openAccount("signup"));
+onSubmit($("account-form"), async (form) => {
+  const { email, password } = Object.fromEntries(new FormData(form));
+  const next = accountMode === "signup"
+    ? await api("POST", "/api/auth/signup", { ...profile, email, password })
+    : await api("POST", "/api/auth/login", { email, password });
+  $("account-dialog").close();
+  leave();
+  await enter(next);
+});
+$("logout").addEventListener("click", async () => {
+  await api("POST", "/api/auth/logout");
+  $("profile-dialog").close();
+  leave();
+});
+for (const b of document.querySelectorAll("[data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
+
+$("open-connect").addEventListener("click", () => {
+  $("mcp-url").value = location.origin + "/mcp";
+  $("connect-dialog").showModal();
+});
+$("make-token").addEventListener("click", async () => {
+  const error = $("connect-dialog").querySelector(".error");
+  error.textContent = "";
+  try {
+    const { token } = await api("POST", "/api/me/mcp-token");
+    $("mcp-header").value = `Authorization: Bearer ${token}`;
+    $("mcp-header").select();
+  } catch (e) { error.textContent = e.message; }
+});
+
+// ---------- the bill ----------
+$("bill-toggle").addEventListener("click", () => {
+  const open = $("bill").classList.toggle("open");
+  $("bill-toggle").setAttribute("aria-expanded", open);
+});
+
+function billLines(items, editable) {
+  return el("ul", "", ...items.map((item) => {
+    const qty = el("span", "qty");
+    if (editable) {
+      const less = button("", "−", () => setQuantity(item, item.quantity - 1));
+      const more = button("", "+", () => setQuantity(item, item.quantity + 1));
+      less.ariaLabel = `One less ${item.name}`;
+      more.ariaLabel = `One more ${item.name}`;
+      qty.append(less, String(item.quantity), more);
+    } else qty.append(`${item.quantity} × ${rupees(item.unit_price)}`);
+    return el("li", "", el("span", "dish hand", item.name), el("span", "money hand", rupees(item.line_total)), qty);
+  }));
+}
+const totalLine = (total) => el("p", "total", el("span", "", "Total"), el("span", "hand", rupees(total)));
+
+function renderBill(cart) {
+  stamped = null;
+  const count = cart.items.reduce((sum, item) => sum + item.quantity, 0);
+  $("bill-title").textContent = cart.restaurant_name ?? "Your cart";
+  $("bill-sum").textContent = count ? `${count} ${count === 1 ? "item" : "items"}, ${rupees(cart.total)}` : "Empty";
+  if (!count) {
+    $("bill-body").replaceChildren(el("p", "", "Nothing here yet. Tell Genie what you feel like eating."));
+    return;
+  }
+  const order = button("primary", "Preview order", () => send("Preview my order"));
+  order.disabled = busy;
+  $("bill-body").replaceChildren(
+    billLines(cart.items, true), totalLine(cart.total),
+    el("p", "", `Arrives in about ${cart.eta_minutes} minutes.`), order,
+  );
+}
+
+async function setQuantity(item, quantity) {
+  if (busy) return;
+  try { renderBill(await api("PUT", `/api/cart/items/${item.dish_id}`, { quantity })); }
+  catch (e) { addGenie().say(e.message); }
+}
+
+/** After ordering, the bill stays up with a stamp on it. */
+function stampBill(order) {
+  stamped = order.order_id;
+  const cancelled = order.status === "CANCELLED";
+  $("bill-title").textContent = order.restaurant_name;
+  $("bill-sum").textContent = cancelled ? "Cancelled" : `Ordered, ${rupees(order.total)}`;
+  $("bill-body").replaceChildren(
+    billLines(order.items, false), totalLine(order.total),
+    el("p", cancelled ? "stamp off" : "stamp", cancelled ? "Cancelled" : "Ordered"),
+    el("p", "", `To ${order.address}`),
+  );
+}
+
+// ---------- live order tracking ----------
+function follow(order) {
+  if (live.has(order.order_id)) return drawTrack(order);
+  const card = el("div", "track");
+  $("log").append(card);
+  const source = new EventSource(`/api/orders/${order.order_id}/live`);
+  source.onmessage = (event) => drawTrack(JSON.parse(event.data));
+  live.set(order.order_id, { source, card });
+  drawTrack(order);
+}
+
+function drawTrack(order) {
+  const { source, card } = live.get(order.order_id);
+  const cancelled = order.status === "CANCELLED";
+  const names = Object.keys(STAGES);
+  const now = names.indexOf(order.status);
+  const title = cancelled ? `Your order from ${order.restaurant_name} was cancelled`
+    : order.status === "DELIVERED" ? `${order.restaurant_name} has been delivered. Enjoy!`
+    : `Your order from ${order.restaurant_name}`;
+  card.replaceChildren(el("h3", "", title));
+  if (!cancelled) {
+    card.append(el("ol", "", ...names.map((name, i) => el("li", i < now || order.status === "DELIVERED" ? "reached" : i === now ? "now" : "", STAGES[name]))));
+  }
+  if (order.can_cancel) {
+    card.append(button("plain", "Cancel order", async (event) => {
+      event.target.disabled = true;
+      try { onOrder(await api("POST", `/api/orders/${order.order_id}/cancel`)); }
+      catch (e) { addGenie().say(e.message); }
+    }));
+  }
+  if (cancelled || order.status === "DELIVERED") source.close();
+  scrollDown();
+}
+
+function onOrder(order) {
+  if (order.status === "PLACED" || order.order_id === stamped) stampBill(order);
+  follow(order);
+}
+
+// ---------- chat ----------
+function scrollDown() { $("log").scrollTop = $("log").scrollHeight; }
+
+function newChat() {
+  chatId = null;
+  for (const { source } of live.values()) source.close();
+  live.clear();
+  $("log").replaceChildren(el("div", "examples", el("p", "", "What are you hungry for?"),
+    ...EXAMPLES.map((text) => button("", text, () => send(text)))));
+}
+$("new-chat").addEventListener("click", () => { if (!busy) { newChat(); $("message").focus(); } });
+
+/** One answer from Genie: its steps, its words, and quick replies. */
+function addGenie() {
+  const root = el("div", "genie");
+  const steps = el("ul", "steps");
+  const rows = new Map();
+  let words = null;
+  $("log").append(root);
+  return {
+    root,
+    say(text) {
+      if (!words) root.append((words = el("p", "says")));
+      words.textContent = (words.textContent + text).trimStart();
+    },
+    step(event) {
+      if (!steps.isConnected) root.append(steps);
+      if (words && !words.textContent.trim()) words.remove();
+      words = null; // words after a step start a new paragraph
+      const row = rows.get(event.step) ?? el("li");
+      rows.set(event.step, row);
+      row.className = event.state;
+      const details = el("details", "", el("summary", "", event.summary ?? TOOLS[event.name] ?? event.name),
+        el("code", "", `${event.name} ${JSON.stringify(event.arguments)}`));
+      details.open = row.querySelector("details")?.open ?? false;
+      row.replaceChildren(details);
+      steps.append(row);
+    },
+  };
+}
+
+function setBusy(value) {
+  busy = value;
+  $("send").disabled = $("new-chat").disabled = value;
+  for (const b of document.querySelectorAll("#bill-body button")) b.disabled = value;
+}
+
+async function send(text) {
+  text = text.trim();
+  if (!text || busy) return;
+  setBusy(true);
+  $("log").querySelector(".examples")?.remove();
+  for (const old of $("log").querySelectorAll(".replies")) old.remove();
+  $("log").append(el("div", "mine", el("p", "", text)));
+  const answer = addGenie();
+  const waiting = el("p", "says waiting", "Genie is thinking…");
+  answer.root.append(waiting);
+  scrollDown();
+
+  let finished = false;
+  let preview = null;
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: text, chat_id: chatId }),
+    });
+    if (!response.ok) throw new Error((await response.json().catch(() => null))?.error?.message ?? "Genie didn't answer. Try again.");
+    for await (const event of events(response.body)) {
+      if (["text", "tool", "error"].includes(event.type)) waiting.remove();
+      if (event.type === "start") chatId = event.chat_id;
+      else if (event.type === "text" || event.type === "error") answer.say(event.text);
+      else if (event.type === "tool") answer.step(event);
+      else if (event.type === "cart") renderBill(event.cart);
+      else if (event.type === "preview") { preview = event.preview; renderBill(preview.cart); }
+      else if (event.type === "order") onOrder(event.order);
+      else if (event.type === "done") {
+        finished = true;
+        const calls = event.tool_calls;
+        answer.root.append(el("span", "cost", `${(event.ms / 1000).toFixed(1)} s, ${calls} tool ${calls === 1 ? "call" : "calls"}`));
+        if (event.awaiting_yes) {
+          answer.root.append(el("div", "replies",
+            button("primary", preview ? `Yes, order for ${rupees(preview.total)}` : "Yes, order it", () => send("Yes")),
+            button("plain", "Change something", () => { $("message").focus(); })));
+        }
+      }
+      scrollDown();
+    }
+    if (!finished) throw new Error("The connection dropped. Check your cart before you try again.");
+  } catch (e) {
+    waiting.remove();
+    if (!finished) answer.say(e instanceof TypeError ? "Can't reach Twiggy. Check your connection and try again." : e.message);
+  } finally {
+    waiting.remove();
+    setBusy(false);
+    scrollDown();
+  }
+}
+
+/** Read "data: {...}" events as they arrive. */
+async function* events(body) {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buffer += value;
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop();
+    for (const part of parts) if (part.startsWith("data: ")) yield JSON.parse(part.slice(6));
+  }
+}
+
+const box = $("message");
+function submit() {
+  if (busy) return;
+  const text = box.value;
+  box.value = "";
+  box.style.height = "";
+  send(text);
+}
+$("composer").addEventListener("submit", (event) => { event.preventDefault(); submit(); });
+box.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); }
+});
+box.addEventListener("input", () => { box.style.height = ""; box.style.height = box.scrollHeight + 3 + "px"; });
+
+// ---------- start ----------
+try { await enter(await api("GET", "/api/me")); }
+catch (e) { leave(); if (e.status !== 401) $("start").querySelector(".error").textContent = e.message; }
