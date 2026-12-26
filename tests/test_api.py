@@ -258,3 +258,44 @@ def test_other_dishes_are_shown_when_none_suit_the_occasion(new_user):
     found = user.call("search_restaurants", query="gulab jamun", good_for="breakfast")
     assert "Gulab Jamun" in found["results"][0]["dishes"][0]["name"]
     assert "Nothing here suits breakfast" in found["notes"][0]
+
+
+def test_a_guest_who_signs_up_keeps_the_cart_and_orders(client):
+    client.post("/api/auth/guest", json={"diet": "veg", "city": "Bengaluru", "budget": 500})
+    guest_cookie = client.cookies["twiggy_session"]
+    client.post("/api/cart/items", json={"dish_id": "D0001"})
+    preview = client.post("/api/orders/preview").json()
+    order = client.post("/api/orders", json={"confirmation_id": preview["confirmation_id"]}).json()
+    client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 2})
+
+    response = signup(client, "guest-no-more@example.com", diet="veg", city="Bengaluru")
+    assert response.status_code == 201 and response.json()["address"] == "12 MG Road"
+    assert client.get("/api/cart").json()["items"][0]["quantity"] == 2
+    assert client.get("/api/orders").json()[0]["order_id"] == order["order_id"]
+
+    client.cookies.clear()  # the guest's old cookie stops working, and the password works
+    assert client.get("/api/me", headers={"Authorization": f"Bearer {guest_cookie}"}).status_code == 401
+    login = {"email": "guest-no-more@example.com", "password": "correct horse"}
+    assert client.post("/api/auth/login", json=login).status_code == 200
+    assert client.get("/api/cart").json()["items"][0]["quantity"] == 2
+
+
+def test_signing_up_never_changes_an_existing_account(client):
+    signup(client, "first@example.com")
+    client.post("/api/cart/items", json={"dish_id": "D0001"})
+    assert signup(client, "second@example.com").status_code == 201  # while logged in as the first
+    assert client.get("/api/cart").json()["items"] == []
+    client.cookies.clear()
+    login = {"email": "first@example.com", "password": "correct horse"}
+    assert client.post("/api/auth/login", json=login).status_code == 200
+    assert len(client.get("/api/cart").json()["items"]) == 1
+
+
+def test_a_guest_who_picks_a_taken_email_stays_a_guest(client):
+    signup(client, "taken@example.com")
+    client.cookies.clear()
+    client.post("/api/auth/guest", json={"city": "Bengaluru"})
+    client.post("/api/cart/items", json={"dish_id": "D0001"})
+    assert signup(client, "taken@example.com").json()["error"]["code"] == "EMAIL_TAKEN"
+    assert client.get("/api/me").json()["name"] == "Guest"
+    assert len(client.get("/api/cart").json()["items"]) == 1

@@ -23,19 +23,36 @@ def _apply_profile(user: User, profile: ProfileIn) -> None:
     user.lat, user.lng = CITY_CENTRES[profile.city]
 
 
-def _create(session: Session, user: User) -> User:
+def _save(session: Session, user: User) -> None:
     session.add(user)
     try:
         session.flush()
     except IntegrityError as exc:  # the unique email rule, enforced by the database
         session.rollback()
         raise TwiggyError("EMAIL_TAKEN", "An account with this email already exists.", 409) from exc
+
+
+def _create(session: Session, user: User) -> User:
+    _save(session, user)
     session.add(Cart(user_id=user.id))
     session.flush()
     return user
 
 
-def sign_up(session: Session, data: SignupIn) -> User:
+def is_guest(user: User) -> bool:
+    return user.password_hash is None and user.email.endswith("@guest.invalid")
+
+
+def sign_up(session: Session, data: SignupIn, current: User | None = None) -> User:
+    if current and is_guest(current):
+        # The guest becomes the account, so their cart, orders and chats stay.
+        current.email = data.email.lower()
+        current.password_hash = hash_password(data.password)
+        current.name = data.name
+        current.address = data.address
+        _apply_profile(current, data)
+        _save(session, current)
+        return current
     user = User(
         email=data.email.lower(),
         password_hash=hash_password(data.password),

@@ -7,7 +7,7 @@ from app.api.deps import SESSION_COOKIE, SessionDep, UserDep
 from app.config import get_settings
 from app.models import AuthToken
 from app.schemas import LoginIn, ProfileIn, ProfileOut, ProfileUpdate, SignupIn, TokenOut
-from app.security import create_token, hash_token
+from app.security import create_token, hash_token, user_for_token
 from app.services import users
 
 router = APIRouter(prefix="/api")
@@ -33,8 +33,12 @@ def _ip(request: Request) -> str:
 
 
 @router.post("/auth/signup", status_code=201)
-def signup(data: SignupIn, response: Response, session: SessionDep) -> ProfileOut:
-    user = users.sign_up(session, data)
+def signup(data: SignupIn, request: Request, response: Response, session: SessionDep) -> ProfileOut:
+    """Make an account. A guest who signs up on our website keeps their cart and orders."""
+    old_token = request.cookies.get(SESSION_COOKIE)
+    user = users.sign_up(session, data, user_for_token(session, old_token) if old_token else None)
+    if old_token:
+        session.execute(delete(AuthToken).where(AuthToken.token_hash == hash_token(old_token)))
     set_cookie(response, create_token(session, user, "web"))
     return users.profile_out(user)
 

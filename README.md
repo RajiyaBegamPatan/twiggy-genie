@@ -16,7 +16,7 @@ No test login is needed:
 
 - **Website:** choose a diet and allergens on the first screen and press **Start ordering**. You get your own guest
   account and cart. Try "something spicy under ₹300", then "make it two", then "yes".
-- **Sign up and log in:** open your profile (top right) and choose **Create an account**. The email isn't checked, so
+- **Sign up and log in:** press **Sign up** at the top. Guests can do it too, and keep their cart. The email isn't checked, so
   a made-up one works. We don't share one login, because everyone using it would share one cart.
 - **API and MCP:** [get a test token](#get-a-test-token).
 
@@ -251,7 +251,7 @@ set `TEST_DATABASE_URL` and run `pytest`.
 
 | Requirement | Status |
 |---|---|
-| M1 Auth and profile | Done, with guest access so no sign-up is needed to try it |
+| M1 Auth and profile | Done: sign up, log in and profile. Guests can try it first, and keep their cart if they sign up |
 | M2 Commerce API | Done |
 | M3 MCP server | Done, tested with MCP Inspector and the official Python client |
 | M4 Genie agent | Done: multi-turn changes, one question when unclear, preview then yes |

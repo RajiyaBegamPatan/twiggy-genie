@@ -95,9 +95,11 @@ function onSubmit(form, action) {
   });
 }
 
+const isGuest = () => profile.email.endsWith(".invalid");
 function showProfile(next) {
   profile = next;
   const avoid = profile.allergens.map((a) => ALLERGENS[a]);
+  $("account").hidden = !isGuest();
   $("open-profile").textContent = `${DIETS[profile.diet]}${avoid.length ? ", no " + avoid.join(", ") : ""}, ${profile.city}`;
 }
 
@@ -123,7 +125,7 @@ function leave() {
   quiet();
   for (const { source } of live.values()) source.close();
   live.clear();
-  $("welcome").hidden = $("open-login").hidden = false;
+  $("welcome").hidden = $("open-login").hidden = $("account").hidden = false;
   $("app").hidden = $("nav").hidden = true;
   showSafe();
 }
@@ -154,7 +156,6 @@ $("open-profile").addEventListener("click", () => {
   form.querySelector(".error").textContent = "";
   for (const key of ["name", "address", "city", "diet", "budget"]) form.elements[key].value = profile[key] ?? "";
   for (const box of form.querySelectorAll("[name=allergens]")) box.checked = profile.allergens.includes(box.value);
-  $("open-signup").hidden = !profile.email.endsWith(".invalid");
   $("profile-dialog").showModal();
 });
 
@@ -171,19 +172,40 @@ function openAccount(mode) {
   $("profile-dialog").close();
   $("account-form").reset();
   $("account-form").querySelector(".error").textContent = "";
-  $("account-title").textContent = signup ? "Create an account" : "Log in";
+  const guest = $("welcome").hidden;
+  $("account-title").textContent = signup ? "Sign up" : "Log in";
   $("account-submit").textContent = signup ? "Create account" : "Log in";
+  $("account-switch").textContent = signup ? "I already have an account" : "I’m new here. Sign up";
+  $("account-note").textContent = !signup ? "" : guest ? "Your cart, orders and chat stay with you."
+    : "Your diet, city and budget from the first screen are saved too.";
+  for (const label of document.querySelectorAll("[data-signup]")) {
+    label.hidden = !signup;
+    label.querySelector("input").disabled = !signup; // so logging in doesn't ask for them
+  }
+  if (signup) {
+    const { name, address } = $("account-form").elements;
+    name.value = guest && profile.name !== "Guest" ? profile.name : "";
+    address.value = guest ? profile.address : `City centre, ${readProfile($("start")).city}`;
+  }
   $("account-form").elements.password.autocomplete = signup ? "new-password" : "current-password";
-  $("account-dialog").showModal();
+  if (!$("account-dialog").open) $("account-dialog").showModal();
 }
+$("account-switch").addEventListener("click", () => openAccount(accountMode === "login" ? "signup" : "login"));
 $("open-login").addEventListener("click", () => openAccount("login"));
 $("open-signup").addEventListener("click", () => openAccount("signup"));
 onSubmit($("account-form"), async (form) => {
-  const { email, password } = Object.fromEntries(new FormData(form));
-  const next = accountMode === "signup"
-    ? await api("POST", "/api/auth/signup", { ...profile, email, password })
-    : await api("POST", "/api/auth/login", { email, password });
+  const typed = Object.fromEntries(new FormData(form));
+  const signup = accountMode === "signup";
+  const guest = $("welcome").hidden;
+  const next = signup
+    ? await api("POST", "/api/auth/signup", { ...(guest ? profile : readProfile($("start"))), ...typed })
+    : await api("POST", "/api/auth/login", typed);
   $("account-dialog").close();
+  if (signup && guest) { // the same person, now with an account, so the chat goes on
+    showProfile(next);
+    voiceLine("Your account is ready. Nothing on your plate changed.");
+    return;
+  }
   leave();
   await enter(next);
 });

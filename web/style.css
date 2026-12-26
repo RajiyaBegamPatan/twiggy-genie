@@ -51,6 +51,11 @@ button:disabled { cursor: default; opacity: .5; }
 .brand { display: flex; align-items: center; gap: .6rem; font-size: 1.3rem; font-weight: 750; font-stretch: 88%; white-space: nowrap; }
 .brand i { width: 1.35rem; height: 1.35rem; border-radius: 50%; background: radial-gradient(circle at 42% 38%, #ffd35c 0 30%, var(--haldi) 52%, #0000 54%), var(--brass); }
 .top nav { display: flex; gap: 1.75rem; min-width: 0; }
+#account { display: flex; align-items: center; gap: 1.25rem; flex: none; }
+#account[hidden] { display: none; }
+#open-signup { border: 1.5px solid var(--haldi); border-radius: 999px; background: none; color: #fff; padding: .35rem 1.1rem; font-weight: 600; transition: background-color .15s, color .15s; }
+#open-signup:hover { background: var(--haldi); color: var(--aubergine); }
+body:has(#app:not([hidden])) #account { order: 1; }
 
 /* ---------- the thali ---------- */
 .thali {
@@ -242,7 +247,7 @@ dialog .chips label:has(:focus-visible) { outline-color: var(--aubergine); }
 @media (max-width: 860px) {
   .top { padding: .7rem 1.1rem; }
   body:has(#app:not([hidden])) .top { flex-wrap: wrap; gap: 0 1rem; }
-  .top nav { width: 100%; gap: 1.2rem; font-size: .9375rem; }
+  .top nav:not([hidden]) { width: 100%; gap: 1.2rem; font-size: .9375rem; order: 2; }
   .top nav button { white-space: nowrap; flex-shrink: 0; }
   #open-profile { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
