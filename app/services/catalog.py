@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, contains_eager
 
 from app.errors import TwiggyError
 from app.models import Dish, Restaurant, User
-from app.schemas import DishOut, MenuOut, RestaurantOut, SearchHit, SearchOut
+from app.schemas import DishOut, MenuOut, RestaurantOut, SafeCountOut, SearchHit, SearchOut
 from app.services import geo
 from app.services.guardrails import (
     AVOID_PHRASE,
@@ -236,6 +236,14 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
         hidden_for_safety=dict(hidden),
         notes=notes,
     )
+
+
+def count_safe(session: Session, city: str, diet: str, allergens: list[str]) -> SafeCountOut:
+    """How many dishes at open restaurants suit this profile. Uses the same check as ordering."""
+    someone = User(diet=diet, allergens=allergens)
+    stmt = select(Dish).join(Dish.restaurant).where(Restaurant.city == city, Restaurant.is_open.is_(True))
+    dishes = list(session.scalars(stmt))
+    return SafeCountOut(safe=sum(check_dish(someone, d) is None for d in dishes), total=len(dishes))
 
 
 def get_menu(session: Session, user: User, restaurant_id: str) -> MenuOut:

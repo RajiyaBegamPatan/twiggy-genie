@@ -13,6 +13,8 @@ from app.schemas import (
     OrderOut,
     PlaceOrderIn,
     PreviewOut,
+    ProfileIn,
+    SafeCountOut,
     SearchOut,
     SortBy,
 )
@@ -51,6 +53,12 @@ def search_restaurants(
         limit=limit,
     )
     return catalog.search(session, user, filters)
+
+
+@router.post("/safe-count")
+def safe_count(profile: ProfileIn, session: SessionDep) -> SafeCountOut:
+    """For the first screen, before there is a user."""
+    return catalog.count_safe(session, profile.city, profile.diet, profile.allergens)
 
 
 @router.get("/restaurants/{restaurant_id}/menu")

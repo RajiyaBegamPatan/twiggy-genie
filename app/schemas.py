@@ -116,6 +116,11 @@ class SearchOut(BaseModel):
     notes: list[str]
 
 
+class SafeCountOut(BaseModel):
+    safe: int
+    total: int
+
+
 class MenuOut(BaseModel):
     restaurant: RestaurantOut
     dishes: list[DishOut]

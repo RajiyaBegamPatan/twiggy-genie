@@ -148,3 +148,12 @@ def test_jain_and_spicy_in_the_query_become_filters(new_user):
     found = new_user(diet="nonveg", city="Delhi").call("search_restaurants", query="spicy jain food")
     dishes = [d for r in found["results"] for d in r["dishes"]]
     assert dishes and all(d["jain_friendly"] and d["spice_level"] >= 3 for d in dishes)
+
+
+def test_safe_count_goes_down_with_more_restrictions(client):
+    def count(**profile):
+        return client.post("/api/safe-count", json={"city": "Delhi", **profile}).json()
+
+    everything = count(diet="nonveg")
+    assert everything["safe"] == everything["total"] > 0
+    assert everything["safe"] > count(diet="veg")["safe"] > count(diet="veg", allergens=["dairy"])["safe"] > 0

@@ -213,3 +213,23 @@ def test_live_tracking_sends_the_current_status_and_ends_when_cancelled(client, 
     user.call("cancel_order", order_id=order["order_id"])
     response = client.get(f"/api/orders/{order['order_id']}/live", headers=user.headers)
     assert '"status": "CANCELLED"' in response.text
+
+
+def test_suggested_dishes_are_sent_as_cards(genie):
+    say = genie(city="Bengaluru", diet="veg")
+    say("what dosas do you have?", ("search_restaurants", {"query": "masala dosa"}), "Let me see.")
+    result = [m for m in ScriptedAi.seen[-1][0] if m["role"] == "tool"][-1]
+    found = json.loads(result["content"])["restaurants"]
+    first, second = ((r["name"], r["dishes"][0]) for r in found[:2])
+    answer = "Try:\n" + "\n".join(f"- {d['name']} from {name}, ₹{d['price']}" for name, d in (first, second))
+    events = say("which ones?", ("search_restaurants", {"query": "masala dosa"}), answer)
+    cards = next(e["dishes"] for e in events if e["type"] == "suggestions")
+    assert [(c["restaurant_name"], c["id"]) for c in cards] == [
+        (first[0], first[1]["id"]),
+        (second[0], second[1]["id"]),
+    ]
+
+
+def test_no_cards_for_dishes_that_did_not_come_from_a_search(genie):
+    events = genie()("hi", "Try the Moon Dosa from Nowhere, ₹10")
+    assert "suggestions" not in [e["type"] for e in events]

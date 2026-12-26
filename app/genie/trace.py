@@ -50,6 +50,29 @@ def _dish(d: dict) -> dict:
     }
 
 
+def suggested(text: str, found: list[dict], limit: int = 3) -> list[dict]:
+    """The dishes this answer offers, so the page can show them as cards.
+
+    A line counts if it has a dish's name and also its price or restaurant, because many
+    restaurants sell a dish with the same name.
+    """
+    picked: list[dict] = []
+    for line in text.splitlines():
+        matches = [
+            d
+            for d in found
+            if d["name"] in line and (d["restaurant_name"] in line or f"₹{d['price']}" in line)
+        ]
+        if matches:
+            best = max(
+                matches,
+                key=lambda d: (len(d["name"]), d["restaurant_name"] in line, f"₹{d['price']}" in line),
+            )
+            if best not in picked:
+                picked.append(best)
+    return picked[:limit]
+
+
 def summarise(name: str, arguments: dict, result: dict) -> str:
     if name == "search_restaurants":
         found = result["total_dishes"]

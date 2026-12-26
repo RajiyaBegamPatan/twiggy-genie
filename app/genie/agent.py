@@ -22,7 +22,7 @@ from mcp.client.streamable_http import streamable_http_client
 from app.genie import understand
 from app.genie.llm import Llm, LlmUnavailable
 from app.genie.prompt import system_prompt
-from app.genie.trace import for_ai, plain, refusal_summary, summarise
+from app.genie.trace import for_ai, plain, refusal_summary, suggested, summarise
 from app.schemas import CartOut, OrderOut, ProfileOut
 from app.services.guardrails import mentioned_allergens
 
@@ -68,6 +68,7 @@ class Genie:
         self.recent_orders = recent_orders
         self.emit = emit
         self.turn: list[dict] = []
+        self.found: list[dict] = []  # dishes seen in this message's searches
         self.stats = {"tool_calls": 0, "ai_calls": 0, "tokens_in": 0, "tokens_out": 0, "model": None}
 
     async def handle(self, text: str) -> None:
@@ -130,6 +131,8 @@ class Genie:
             self.turn.append(reply.message)
             calls = reply.message.get("tool_calls")
             if not calls:
+                if dishes := suggested(reply.message["content"], self.found):
+                    await self.emit({"type": "suggestions", "dishes": dishes})
                 return
             preview = None
             for call in calls:
@@ -226,6 +229,8 @@ class Genie:
                     "summary": summarise(name, arguments, result) if ok else refusal_summary(result),
                 }
             )
+        if ok and name == "search_restaurants":
+            self.found += [d | {"restaurant_name": r["name"]} for r in result["results"] for d in r["dishes"]]
         if ok and name in ("add_to_cart", "update_cart_item"):
             await self.emit({"type": "cart", "cart": result})
         elif ok and name == "preview_order":
