@@ -1,0 +1,12 @@
+# secrets: never commit these
+.env
+.env.*
+!.env.example
+
+# local files
+*.db
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+.vercel/

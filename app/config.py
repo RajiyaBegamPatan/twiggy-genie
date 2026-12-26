@@ -1,0 +1,34 @@
+"""Settings, read from environment variables or a local .env file."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = ""
+    cookie_secure: bool = False
+    simulator_speed: float = 10.0
+
+    # Business rules
+    high_value_limit: int = 2000  # rupees; above this we must ask the user again
+    confirmation_minutes: int = 10  # how long a confirmation id stays valid
+    token_days: int = 60  # long enough for the live link to work until 31 Jan
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        url = self.database_url.strip()
+        if not url:
+            return "sqlite:///./twiggy.db"
+        # Neon gives "postgresql://..."; SQLAlchemy needs to be told to use psycopg 3.
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix) :]
+        return url
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
