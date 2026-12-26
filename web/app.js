@@ -117,6 +117,12 @@ $("open-profile").addEventListener("click", () => {
   $("profile-dialog").showModal();
 });
 
+// Until someone types a real address, it is just the city centre, so keep it in step with the city.
+$("profile-form").elements.city.addEventListener("change", ({ target }) => {
+  const address = $("profile-form").elements.address;
+  if (address.value.startsWith("City centre, ")) address.value = `City centre, ${target.value}`;
+});
+
 let accountMode = "login";
 function openAccount(mode) {
   accountMode = mode;
@@ -280,7 +286,8 @@ function addGenie() {
     root,
     say(text) {
       if (!words) root.append((words = el("p", "says")));
-      words.textContent = (words.textContent + text).trimStart();
+      // Some AI models add **bold** marks even when told not to.
+      words.textContent = (words.textContent + text).trimStart().replaceAll("**", "");
     },
     step(event) {
       if (!steps.isConnected) root.append(steps);

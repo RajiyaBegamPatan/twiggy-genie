@@ -101,7 +101,7 @@ class Llm:
         said_something = False
         try:
             async with (
-                httpx2.AsyncClient(timeout=httpx2.Timeout(15, connect=5)) as http,
+                httpx2.AsyncClient(timeout=httpx2.Timeout(8, connect=4)) as http,
                 http.stream(
                     "POST", URLS[provider], json=body, headers={"Authorization": f"Bearer {key}"}
                 ) as response,
