@@ -183,9 +183,7 @@ function openAccount(mode) {
     label.querySelector("input").disabled = !signup; // so logging in doesn't ask for them
   }
   if (signup) {
-    const { name, address } = $("account-form").elements;
-    name.value = guest && profile.name !== "Guest" ? profile.name : "";
-    address.value = guest ? profile.address : `City centre, ${readProfile($("start")).city}`;
+    $("account-form").elements.name.value = guest && profile.name !== "Guest" ? profile.name : "";
   }
   $("account-form").elements.password.autocomplete = signup ? "new-password" : "current-password";
   if (!$("account-dialog").open) $("account-dialog").showModal();
@@ -197,8 +195,11 @@ onSubmit($("account-form"), async (form) => {
   const typed = Object.fromEntries(new FormData(form));
   const signup = accountMode === "signup";
   const guest = $("welcome").hidden;
+  const first = readProfile($("start"));
+  // The address starts as the city centre. It can be changed in the profile.
+  const known = guest ? profile : { ...first, address: `City centre, ${first.city}` };
   const next = signup
-    ? await api("POST", "/api/auth/signup", { ...(guest ? profile : readProfile($("start"))), ...typed })
+    ? await api("POST", "/api/auth/signup", { ...known, ...typed })
     : await api("POST", "/api/auth/login", typed);
   $("account-dialog").close();
   if (signup && guest) { // the same person, now with an account, so the chat goes on
