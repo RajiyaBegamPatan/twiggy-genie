@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice}"
-MODEL = "eleven_flash_v2_5"  # the quickest one that speaks Hindi, at half the price of the others
+MODEL = "eleven_v4_turbo"  # eleven_flash_v2_5 is quicker, but it garbled prices in Hinglish
 TIMEOUT = 8
 
 

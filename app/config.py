@@ -24,7 +24,7 @@ class Settings(BaseSettings):
 
     # Genie's voice. Without a key, the browser's own voice is used.
     elevenlabs_api_key: str = ""
-    elevenlabs_voice_id: str = "EXAVITQu4vr4xnSDxMaL"  # "Sarah", one of their standard voices
+    elevenlabs_voice_id: str = "ftDdhfYtmfGP0tFlBYA1"  # "Alisha", an Indian voice
     voice_characters_a_day: int = 6000  # for the whole site
     voice_characters_a_day_each: int = 2500  # for one user
 
