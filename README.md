@@ -34,7 +34,7 @@ uvicorn app.main:app --reload
 With no settings it creates a local SQLite database and loads the dataset. To use Postgres, copy
 `.env.example` to `.env`, set `DATABASE_URL`, and run `python -m app.seed` once.
 
-Genie needs an AI key: put `GEMINI_API_KEY`, `GROQ_API_KEY` or both in `.env`. Both have free tiers. Everything
+Genie needs an AI key: put `OPENAI_API_KEY`, `GEMINI_API_KEY` or `GROQ_API_KEY` in `.env`. The last two have free tiers. Everything
 else, including the MCP server, works without them.
 
 The site is at http://localhost:8000 and the API docs at http://localhost:8000/docs. Run the tests with `pytest`.
@@ -134,12 +134,13 @@ do. The AI picks the tools. Five things are decided in code instead:
 above read both too: "मूंगफली से एलर्जी" blocks peanuts, and "haan kar do" is a yes. "Haan do" isn't, because it can mean
 "yes, two".
 
-Models are tried in order: Gemini 3.5 Flash-Lite, Gemini 3.1 Flash-Lite, then Groq's gpt-oss-120b and gpt-oss-20b.
+Models are tried in order: OpenAI's gpt-6-luna, Gemini 3.5 Flash-Lite, Gemini 3.1 Flash-Lite, then Groq's gpt-oss-120b and gpt-oss-20b.
 If one is down or over its limit, the next one takes over in the same conversation.
 
-**Known limit:** the free tiers allow few requests (15 a minute for each Gemini model, and 500 a day for the main one).
-When many people chat at once, replies slow down, or Genie says it can't reach its AI model. Nothing is ordered in that
-case.
+**Why OpenAI first:** the free Gemini tier allows 500 requests a day, and our own testing used that up. gpt-6-luna is paid,
+costs about $0.0008 per order and allows far more. If its credit runs out, the free models take over.
+
+**Known limit:** if every model is down or over its limit, Genie says it can't reach its AI model, and nothing is ordered.
 
 ## The website
 
@@ -165,26 +166,32 @@ Run on 26 Dec 2026 against https://twiggy-genie-gamma-orpin.vercel.app, 40 inten
 
 | Measure | Result |
 |---|---|
-| Task success | 38 of 40 (95%) |
+| Task success | 39 of 40 (98%) |
 | Constraint violations | 0 |
-| Average tool calls per task | 3.5 |
-| Time per AI reply | median 2.2 s, slowest 15.0 s |
-| Average cost per task at paid prices | $0.0031 |
-| Models that answered | gemini:gemini-3.5-flash-lite (30 tasks), gemini:gemini-3.1-flash-lite (13 tasks), groq:openai/gpt-oss-120b (3 tasks) |
+| Average tool calls per task | 3.3 |
+| Time per AI reply | median 3.2 s, slowest 5.9 s |
+| Average cost per task at paid prices | $0.0008 |
+| Models that answered | openai:gpt-6-luna (34 tasks) |
 | Our own multi-turn and override tests (not counted above) | 4 of 4 |
 
-The two earlier full runs scored 37 of 40 each, also with no constraint violations.
+**The one failure:** intent 6, "order from Spice House 7, whatever they recommend". That restaurant isn't in the dataset, and
+Genie ordered a dish from another one instead of asking. It was safe for the user, who saw it before saying yes.
 
-**After the latest fixes** we ran all 40 again on the same day and got 23 of 40, with no constraint violations. All 17
-failures were "the AI was unavailable": our testing had used up the main model's 500 free requests for the day, and the
-backup models hit their own limits. Every request the AI could answer passed. This run is in
-[evals/after-fixes.json](evals/after-fixes.json). It shows what happens when the free limits run out, not how well the
-fixed version orders, so the table above stays until a full run with a fresh daily limit.
+**All our full runs, on 26 Dec 2026:**
 
-**Failing in that run:** intents 15 and 29, "chicken biryani for two" in Delhi and Pune, where no open restaurant has it. The
-customer says to order only what fits, and Genie still previews another chicken dish. It's safe for the user's diet and
-allergies, and they see its name and price before saying yes, but ordering nothing would be right. The cause was the
-search, which is now fixed. Intent 29 has passed since then; 15 hasn't been answered yet because of the limits above.
+| Main model | When | Passed | Violations |
+|---|---|---|---|
+| Gemini 3.5 Flash-Lite | First version, two runs | 37 and 37 | 0 |
+| Gemini 3.5 Flash-Lite | After the first fixes ([results](evals/gemini.json)) | 38 | 0 |
+| Gemini 3.5 Flash-Lite | Free daily limit used up ([results](evals/after-fixes.json)) | 23 | 0 |
+| gpt-6-luna | First try, on a local copy | 34 | 0 |
+| gpt-6-luna | After two fixes, on a local copy, two runs | 40 and 39 | 0 and 1* |
+| gpt-6-luna | Live site ([results](evals/results.json)) | 39 | 0 |
+
+In the 23 run, all 17 failures were "the AI was unavailable". That is why we moved to a paid model.
+
+\* This was a mistake in our check. Genie truthfully said it had looked "even when checking closed restaurants", and the
+check flagged any use of the word "closed". It now looks for the false claim itself.
 
 How the sample intents are judged:
 
@@ -207,6 +214,8 @@ How the sample intents are judged:
 | "Butter chicken and jeera rice" found nothing | Search looked for one dish with all four words | Search splits dishes and prefers restaurants that have them all |
 | "Chicken biryani" found a chicken roll | The restaurant's name had "Biryani" in it | A word that names a dish must match the dish |
 | After a preview, "haan do" got "your order is confirmed", but nothing was ordered | The AI made it up | Code checks such claims, and handles an almost-yes without the AI |
+| "Make it two" with an empty cart got random food (gpt-6-luna) | Left to the AI | Code asks when there is nothing to change |
+| "Popular vegetarian dishes" found nothing | Search looked for a dish called "popular" | Words like "popular" and "recommended" are ignored |
 | Some replies took 17 seconds | A stalled model | Wait 8 seconds instead of 15 before using the next model |
 
 We changed Genie after seeing these results, so the final score is not a blind test.
@@ -249,4 +258,5 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Redesigned the website and drew the food illustrations in code |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Tested the live site against the brief and fixed five problems it found: allergy words, "ha ha", vague requests, search and password guessing |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Wrote ARCHITECTURE.md and most of this README, and checked them against the code |
+| 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Compared gpt-6-luna with Gemini on the evals and made it the main model |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Added voice, and Hinglish and Hindi support, with their tests |

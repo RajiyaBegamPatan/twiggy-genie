@@ -12,7 +12,7 @@ dish is safe, and whether an order is placed, is decided by ordinary code that n
 flowchart TB
     web["Genie website<br>web/"]
     other["Any AI assistant<br>that supports MCP"]
-    llm["AI models<br>Gemini, then Groq"]
+    llm["AI models<br>OpenAI, then Gemini and Groq"]
 
     subgraph app["One FastAPI service on Vercel"]
         rest["Commerce API<br>app/api"]
@@ -95,6 +95,7 @@ and the database allows one order per confirmation id. We tested this on the liv
 | Situation | What happens | Decided by |
 |---|---|---|
 | The message names no food ("I'm hungry") | Ask one question | Code |
+| "Make it two" as a first message, with an empty cart | Ask what they want | Code |
 | The answer is vague too ("anything") | Pick something, so nobody is asked twice | AI |
 | There is something to search for | Search now. Don't ask what the profile already says | AI |
 | The user wants to order | Fill the cart, show a preview and wait | AI, but code asks for the yes |
@@ -209,7 +210,7 @@ There is one more table, `login_failures`, for slowing down password guessing.
 | Status worked out from the clock | Serverless hosting has no process running between requests, and there is no background job to fail | A restaurant can't really delay an order |
 | MCP without sessions | Any copy of the server can answer any request | The server can't send messages to a client on its own |
 | Search in Python after a database filter | 500 dishes per city is small, and the safety check stays in one place | It would need a proper search index for a much larger menu |
-| Free AI models with fallbacks | No cost, and one provider can fail without stopping Genie | Daily and per-minute limits. See below |
+| A small paid AI model, with free ones as backup | It passed the evals, and one provider can fail without stopping Genie | About $0.0008 per order |
 | Code reads yes, allergens and vague messages | It gives the same answer every time and can be tested | Unusual wording can be missed. A missed yes only means asking again |
 | "Nuts" blocks peanuts and tree nuts | Avoiding too much is the safer mistake | Some safe dishes are hidden |
 | The browser's own speech features | No key, no cost, and no audio passes through our server | Firefox has no microphone button, and quality depends on the browser |
@@ -218,7 +219,7 @@ There is one more table, `login_failures`, for slowing down password guessing.
 
 ## When something fails
 
-- **An AI model is down, slow or over its limit:** Genie waits up to 8 seconds, then tries the next of four models in the
+- **An AI model is down, slow or over its limit:** Genie waits up to 8 seconds, then tries the next of five models in the
   same conversation. If all fail, it says so and orders nothing.
 - **The browser closes in the middle of a reply:** the code keeps going and saves the chat, so a placed order isn't
   forgotten. We haven't tested this on Vercel.
@@ -227,15 +228,15 @@ There is one more table, `login_failures`, for slowing down password guessing.
 ## Known limits
 
 - With someone else's assistant, the server can force the preview step, but it can't see whether a person typed yes.
-- The main AI model allows 500 free requests a day. After that Genie depends on the backup models and can become slow or
-  unavailable. The MCP server doesn't use an AI, so it isn't affected.
+- Genie depends on outside AI models. If the paid credit runs out, it falls back to free ones with low daily limits, and
+  can become slow or unavailable. The MCP server doesn't use an AI, so it isn't affected.
 - Hindi script is read with a word list. The AI understands other Hindi words, but the safety rules don't.
 - Addresses aren't looked up on a map. Everyone is placed at the centre of their city.
 - Opening hours are shown, but only the dataset's `is_open` value decides whether a restaurant takes orders.
 
 ## With more time
 
-1. Use a paid AI key, then repeat the evals several times and report the spread, not one score.
+1. Run the evals after every change, several times, and report the spread.
 2. Add OAuth to the MCP server, so people can connect without copying a token.
 3. Learn preferences from all past orders. Genie sees only the last three now.
 4. Add group orders.
