@@ -9,8 +9,10 @@ Some decisions are made here in code, not by the AI:
 2. Allergens and diets mentioned in the chat are added to every search, add and preview.
 3. If a message doesn't say what food they want ("I'm hungry"), we ask one question. Only once:
    if the answer is vague too, the AI picks something. "Make it two" as a first message, with an
-   empty cart, gets a question too.
-4. If the AI says an order was placed when it wasn't, we take that back and show the real preview.
+   empty cart, gets a question too. "What do you suggest?" gets ideas right away.
+4. A cart holds one restaurant. Dishes in it are only dropped for another restaurant if the user said
+   so ("swap", "instead"), or says yes when we ask.
+5. If the AI says an order was placed when it wasn't, we take that back and show the real preview.
 """
 
 import json
@@ -50,6 +52,7 @@ class Chat:
     diet: str | None = None
     # The preview the user was just shown: {"confirmation_id", "reasons", "second_yes"}
     pending: dict | None = None
+    replacing: bool = False  # our last message asked if the cart may be emptied for another restaurant
     asked: bool = False  # our last message was the "what are you in the mood for" question
     language: str = ENGLISH
 
@@ -77,6 +80,11 @@ class Genie:
         self.turn: list[dict] = []
         self.used: set[str] = set()  # tools called for this message
         self.found: list[dict] = []  # dishes seen in this message's searches
+        self.before = CartOut()  # the cart when this message arrived
+        self.may_replace = False  # the user agreed to lose what is in it
+        self.suggest = False  # they asked what to eat, so suggest dishes for the time or the weather
+        self.agreed = False  # ...by saying yes to our question
+        self.other: dict | None = None  # the dish we have to ask about first
         self.stats = {"tool_calls": 0, "ai_calls": 0, "tokens_in": 0, "tokens_out": 0, "model": None}
 
     async def handle(self, text: str) -> None:
@@ -88,7 +96,11 @@ class Genie:
         # some later question could place an order.
         pending, self.chat.pending = self.chat.pending, None
         asked, self.chat.asked = self.chat.asked, False
-        ask = understand.is_vague(text) and not pending and not asked
+        replacing, self.chat.replacing = self.chat.replacing, False
+        self.agreed = replacing and understand.is_clear_yes(text)
+        self.may_replace = self.agreed or understand.wants_to_replace(text)
+        self.suggest = understand.wants_suggestion(text)
+        ask = understand.is_vague(text) and not self.suggest and not pending and not asked
 
         http = httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=self.mcp_app),
@@ -102,6 +114,8 @@ class Genie:
                     await self._place_order(pending)
                 elif pending and understand.is_almost_yes(text):
                     await self._preview_again("not_ordered")
+                elif replacing and understand.is_clear_no(text):
+                    await self._preview_again("kept")
                 elif not self.chat.turns and understand.is_change_only(text) and await self._cart_is_empty():
                     await self._say("nothing_to_change")
                 elif ask:
@@ -119,6 +133,7 @@ class Genie:
                 "type": "done",
                 **self.stats,
                 "awaiting_yes": self.chat.pending is not None,
+                "asks_to_replace": self.chat.replacing,
                 "language": self.chat.language,
                 "ms": elapsed,
             }
@@ -137,11 +152,17 @@ class Genie:
 
     # ---------- the AI loop ----------
     async def _think(self) -> None:
-        cart = CartOut.model_validate((await self._call("view_cart", {}, show=False))[1])
-        system = system_prompt(self.profile, cart, self.recent_orders, self.chat)
+        self.before = CartOut.model_validate((await self._call("view_cart", {}, show=False))[1])
+        system = system_prompt(
+            self.profile, self.before, self.recent_orders, self.chat, self.agreed, self.suggest
+        )
         messages = [{"role": "system", "content": system}, *self.chat.history(), *self.turn]
         tools = [_as_function(t) for t in (await self.mcp.list_tools()).tools if t.name != "place_order"]
         allowed = {t["function"]["name"] for t in tools}
+        if not self.suggest:
+            # Offered all the time, the AI used it for "jain food" too, and missed dishes that fit.
+            for tool in tools:
+                tool["function"]["parameters"].get("properties", {}).pop("good_for", None)
 
         async def on_text(piece: str) -> None:
             await self.emit({"type": "text", "text": piece})
@@ -172,15 +193,60 @@ class Genie:
                 except ValueError:
                     ok, result = False, "That tool call is not possible."
                 else:
-                    ok, result = await self._call(name, arguments)
+                    if self.other:
+                        ok, result = False, "Not done. The app is asking the user about the cart first."
+                    elif name == "add_to_cart":
+                        ok, result = await self._add(arguments)
+                    else:
+                        ok, result = await self._call(name, arguments)
                 message = {"role": "tool", "tool_call_id": call["id"], "content": for_ai(name, ok, result)}
                 messages.append(message)
                 self.turn.append(message)
                 preview = result if ok and name == "preview_order" else None
+            if self.other:
+                await self._ask_to_replace()
+                return
             if preview:  # the last thing it did was a preview, so now it's the user's turn
                 await self._ask_for_yes(preview)
                 return
         await self._say("too_long")
+
+    # ---------- one restaurant per cart ----------
+    async def _add(self, arguments: dict) -> tuple[bool, dict | str]:
+        """add_to_cart, but the AI can't drop what the user already had in the cart."""
+        arguments = arguments | {"replace_cart": self.agreed}
+        ok, result = await self._call("add_to_cart", arguments)
+        if not self.before.items:
+            return ok, result
+        if self.may_replace:
+            if not ok and "DIFFERENT_RESTAURANT" in result:
+                return await self._call("add_to_cart", arguments | {"replace_cart": True})
+            return ok, result
+        if ok and result["restaurant_id"] != self.before.restaurant_id:
+            # The AI emptied the cart to make room. Put everything back.
+            for line in result["items"]:
+                await self._call("update_cart_item", {"dish_id": line["dish_id"], "quantity": 0}, show=False)
+            for line in self.before.items:
+                await self._call(
+                    "add_to_cart", {"dish_id": line.dish_id, "quantity": line.quantity}, show=False
+                )
+            ok, result = await self._call("add_to_cart", arguments)
+        if not ok and "DIFFERENT_RESTAURANT" in result:
+            wanted = str(arguments.get("dish_id")).strip().upper()
+            self.other = next((d for d in self.found if d["id"] == wanted), {})
+            self.other = {"name": self.other.get("name"), "restaurant": self.other.get("restaurant_name")}
+        return ok, result
+
+    async def _ask_to_replace(self) -> None:
+        self.chat.replacing = True
+        language = self.chat.language
+        await self._say(
+            "replace",
+            items=", ".join(f"{i.quantity} x {i.name}" for i in self.before.items),
+            restaurant=self.before.restaurant_name,
+            dish=self.other["name"] or say(language, "that_dish"),
+            other=self.other["restaurant"] or say(language, "another"),
+        )
 
     # ---------- preview and order ----------
     async def _ask_for_yes(self, preview: dict, intro: str = "") -> None:
@@ -191,6 +257,9 @@ class Genie:
             "second_yes": False,
         }
         items = ", ".join(f"{i['quantity']} x {i['name']}" for i in preview["cart"]["items"])
+        if self.before.items and preview["cart"]["restaurant_id"] != self.before.restaurant_id:
+            gone = ", ".join(i.name for i in self.before.items)
+            intro += say(self.chat.language, "took_out", items=gone)
         await self._say(
             "preview",
             intro,

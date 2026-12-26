@@ -104,4 +104,6 @@ def plain(refusal: str) -> str:
 def refusal_summary(refusal: str) -> str:
     if "SECOND_YES_REQUIRED" in refusal:  # its message is written for AI assistants
         return "Held back until you say yes again"
+    if "DIFFERENT_RESTAURANT" in refusal:
+        return "That dish is from another restaurant"
     return plain(refusal)

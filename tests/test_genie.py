@@ -13,10 +13,13 @@ from app.genie.understand import (
     claims_an_order,
     is_almost_yes,
     is_change_only,
+    is_clear_no,
     is_clear_yes,
     is_vague,
     language,
     mentioned_diet,
+    wants_suggestion,
+    wants_to_replace,
 )
 from app.services.guardrails import mentioned_allergens
 from tests.test_guardrails import find_dish
@@ -487,3 +490,107 @@ def test_make_it_two_works_after_a_suggestion(genie):
     say("show me a dosa", "How about the Mysore Masala Dosa?")
     say("make it two", ("add_to_cart", {"dish_id": "D0001", "quantity": 2}), PREVIEW)
     assert say.cart()["items"][0]["quantity"] == 2
+
+
+# ---------- one restaurant per cart ----------
+DOSA, OTHER = "D0001", find_dish(restaurant_id="R007")["id"]
+ADD_OTHER = ("add_to_cart", {"dish_id": OTHER, "replace_cart": True})
+PREVIEW = ("preview_order", {})
+
+
+def in_cart(say):
+    return [i["dish_id"] for i in say.cart()["items"]]
+
+
+def words(events):
+    return "".join(e["text"] for e in events if e["type"] == "text")
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        [ADD_OTHER, PREVIEW],  # the AI uses replace_cart
+        [("update_cart_item", {"dish_id": DOSA, "quantity": 0}), ADD_OTHER, PREVIEW],  # or empties it first
+    ],
+)
+def test_the_ai_cannot_drop_a_dish_without_asking(genie, script):
+    say = genie()
+    say("mysore dosa", ("add_to_cart", {"dish_id": DOSA, "quantity": 2}), PREVIEW)
+    events = say("i want something else too", *script)
+    assert in_cart(say) == [DOSA] and say.cart()["items"][0]["quantity"] == 2
+    assert "2 x Mysore Masala Dosa from Chaat Hub 1" in words(events) and "Reply yes or no" in words(events)
+    assert events[-1]["asks_to_replace"] and not events[-1]["awaiting_yes"]
+
+    events = say("yes", ADD_OTHER, PREVIEW)  # this yes is for the cart, not for an order
+    assert in_cart(say) == [OTHER] and say.orders() == []
+    assert "I took out Mysore Masala Dosa" in words(events) and events[-1]["awaiting_yes"]
+    say("yes")
+    assert len(say.orders()) == 1
+
+
+def test_no_keeps_the_cart(genie):
+    say = genie()
+    say("mysore dosa", ("add_to_cart", {"dish_id": DOSA}), PREVIEW)
+    say("something else too", ADD_OTHER)
+    events = say("No, keep my cart")
+    assert in_cart(say) == [DOSA] and "I kept your cart" in words(events) and events[-1]["awaiting_yes"]
+
+
+def test_asking_for_a_swap_is_permission(genie):
+    say = genie()
+    say("mysore dosa", ("add_to_cart", {"dish_id": DOSA}), PREVIEW)
+    events = say("swap the dosa for something else", ADD_OTHER, PREVIEW)
+    assert in_cart(say) == [OTHER] and "I took out Mysore Masala Dosa" in words(events)
+    assert not events[-1]["asks_to_replace"]
+
+
+def test_replacing_is_asked_in_hinglish(genie):
+    say = genie()
+    say("mysore dosa chahiye", ("add_to_cart", {"dish_id": DOSA}), PREVIEW)
+    assert "Haan ya nahi bolo" in words(say("aur kuch chahiye", ADD_OTHER))
+
+
+@pytest.mark.parametrize("text", ["no", "No, keep my cart", "nahi, rehne do", "nope", "नहीं", "don't"])
+def test_clear_no(text):
+    assert is_clear_no(text)
+
+
+@pytest.mark.parametrize("text", ["no, get the biryani", "yes", "thanks", "no peanuts", "not spicy", ""])
+def test_not_a_clear_no(text):
+    assert not is_clear_no(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "result"),
+    [("swap the paneer for something less spicy", True), ("biryani instead", True), ("dosa hatao", True),
+     ("dosa ki jagah idli", True), ("start over", True), ("i want to eat biryani", False),
+     ("also get me a veg biryani", False), ("mujhe noodles bhi chahiye", False), ("biryani", False)],
+)  # fmt: skip
+def test_wants_to_replace(text, result):
+    assert wants_to_replace(text) == result
+
+
+@pytest.mark.parametrize(
+    ("text", "result"),
+    [("what do you suggest?", True), ("it's raining, what should I eat", True), ("kya khau", True),
+     ("What\u2019s good for dinner now?", True), ("bahut garmi hai", True), ("suggest something", True),
+     ("order from Spice House 7, whatever they recommend", False), ("jain food, gluten free", False),
+     ("get me a light jain lunch", False), ("a vegetarian dinner without dairy under 350", False)],
+)  # fmt: skip
+def test_wants_suggestion(text, result):
+    assert wants_suggestion(text) == result
+
+
+def test_good_for_is_only_offered_for_suggestions(genie):
+    def offered(message):
+        ScriptedAi.seen = []
+        genie()(message, "Try a dosa.")
+        messages, tools = ScriptedAi.seen[0]
+        search = next(t["function"] for t in tools if t["function"]["name"] == "search_restaurants")
+        return "good_for" in search["parameters"]["properties"], "asking for a suggestion" in messages[0][
+            "content"
+        ]
+
+    assert offered("what do you suggest?") == (True, True)
+    assert offered("kya khau aaj raat?") == (True, True)  # not answered with a question
+    assert offered("jain food, gluten free") == (False, False)

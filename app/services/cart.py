@@ -89,11 +89,18 @@ def add_to_cart(
 
     cart = load_cart(session, user, lock=True)
     if cart.items and cart.items[0].dish.restaurant_id != dish.restaurant_id:
-        if not replace_cart:
+        if not (replace_cart and cart.replace_asked):
+            # Like second_yes: replace_cart only counts after we have refused once, so an assistant
+            # can't empty the cart on its first try without the user hearing about it.
+            cart.replace_asked = True
+            session.commit()  # keep this even though we raise an error next
+            in_cart = ", ".join(f"{i.quantity} x {i.dish.name}" for i in cart.items)
             raise TwiggyError(
                 "DIFFERENT_RESTAURANT",
-                f"The cart has items from {cart.items[0].dish.restaurant.name}. Ask the user if they want to "
-                "start a new cart, then call again with replace_cart=true.",
+                f"{dish.name} is from {dish.restaurant.name}, but the cart has {in_cart} from "
+                f"{cart.items[0].dish.restaurant.name}. A cart holds one restaurant. Nothing changed. Ask "
+                "the user if they want to lose what is in the cart. Only if they say yes, call again with "
+                "replace_cart=true.",
                 409,
             )
         cart.items.clear()
@@ -106,6 +113,7 @@ def add_to_cart(
         existing.quantity += quantity
     else:
         cart.items.append(CartItem(dish_id=dish.id, dish=dish, quantity=quantity))
+    cart.replace_asked = False
     session.flush()
     return cart_out(user, cart)
 

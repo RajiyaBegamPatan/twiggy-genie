@@ -9,9 +9,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, contains_eager
 
 from app.errors import TwiggyError
-from app.models import Dish, Restaurant, User
+from app.models import Cart, CartItem, Dish, Restaurant, User
 from app.schemas import DishOut, MenuOut, RestaurantOut, SafeCountOut, SearchHit, SearchOut
-from app.services import geo
+from app.services import geo, moments
 from app.services.guardrails import (
     Extra,
     check_dish,
@@ -55,6 +55,7 @@ class SearchFilters:
     max_spice: int | None = None
     extra: Extra = field(default_factory=Extra)
     include_closed: bool = False
+    good_for: str | None = None  # a meal or the weather; "now" goes by the clock in India
     sort_by: str = "rating"
     limit: int = 8
 
@@ -249,6 +250,9 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
     hidden: Counter[str] = Counter()
     by_restaurant: dict[str, list[Dish]] = {}
     dishes = list(session.scalars(stmt))
+    occasion = moments.meal_at() if f.good_for == "now" else f.good_for
+    if occasion:
+        dishes = [d for d in dishes if moments.suits(d.name, occasion)]
     asked, missing = [dishes], []
     if f.query:
         dish_words = {w for name in session.scalars(select(Dish.name).distinct()) for w in _words(name)}
@@ -291,6 +295,13 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
     groups = [sorted(dishes, key=dish_key) for dishes in by_restaurant.values()]
     groups.sort(key=restaurant_key)
 
+    # A cart holds one restaurant, so the one already in the cart comes first if it has the dish.
+    in_cart = session.scalar(
+        select(Dish.restaurant_id).join(CartItem).join(Cart).where(Cart.user_id == user.id).limit(1)
+    )
+    if in_cart in by_restaurant and f.sort_by == "rating":
+        groups.sort(key=lambda dishes: dishes[0].restaurant_id != in_cart)
+
     results = []
     for dishes in groups[: f.limit]:
         r = dishes[0].restaurant
@@ -303,8 +314,15 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
     notes = []
     if f.max_price is None and user.budget:
         notes.append(f"Used the user's default budget of ₹{user.budget} as the maximum dish price.")
+    if occasion and results:
+        when = f"It is {moments.clock()} in India. " if f.good_for == "now" else ""
+        notes.append(
+            f"{when}These dishes suit: {occasion.replace('_', ' ')}. Offer different kinds of dishes."
+        )
     if missing:
         notes.append(f"Nothing matched: {', '.join(missing)}. Tell the user.")
+    if results and results[0].id == in_cart:
+        notes.append(f"The cart already has food from {results[0].name}, so it is listed first.")
     if results and len(asked) > 1:
         notes.append(
             f"Each restaurant listed has all {len(asked)} dishes asked for. Add each one."
@@ -335,6 +353,7 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
             "max_eta_minutes": f.max_eta_minutes,
             "min_spice": f.min_spice,
             "max_spice": f.max_spice,
+            "good_for": occasion,
             "sort_by": f.sort_by,
         },
         hidden_for_safety=dict(hidden),

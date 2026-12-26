@@ -150,10 +150,29 @@ def test_two_restaurants_in_one_cart(new_user):
     user = new_user()
     first, second = "D0001", find_dish(restaurant_id="R007")["id"]
     user.call("add_to_cart", dish_id=first)
-    with pytest.raises(ToolFailed, match="DIFFERENT_RESTAURANT"):
-        user.call("add_to_cart", dish_id=second)
+    # replace_cart means nothing until the user could have been asked
+    with pytest.raises(ToolFailed, match="Mysore Masala Dosa from Chaat Hub 1.*Nothing changed"):
+        user.call("add_to_cart", dish_id=second, replace_cart=True)
+    assert [i["dish_id"] for i in user.call("view_cart")["items"]] == [first]
     cart = user.call("add_to_cart", dish_id=second, replace_cart=True)
     assert [i["dish_id"] for i in cart["items"]] == [second]
+    with pytest.raises(ToolFailed, match="DIFFERENT_RESTAURANT"):  # one yes is for one replacement
+        user.call("add_to_cart", dish_id=first, replace_cart=True)
+    user.call("preview_order")  # they kept the cart, so they have to be asked again
+    with pytest.raises(ToolFailed, match="DIFFERENT_RESTAURANT"):
+        user.call("add_to_cart", dish_id=first, replace_cart=True)
+
+
+def test_search_lists_the_restaurant_in_the_cart_first(new_user):
+    user = new_user()
+    before = user.call("search_restaurants", query="dosa")["results"]
+    last = before[-1]
+    assert len(before) > 1
+    user.call("add_to_cart", dish_id=last["dishes"][0]["id"])
+    after = user.call("search_restaurants", query="dosa")
+    assert after["results"][0]["id"] == last["id"] and "listed first" in " ".join(after["notes"])
+    cheapest = user.call("search_restaurants", query="dosa", sort_by="price")["results"][0]["dishes"][0]
+    assert cheapest["price"] == min(d["price"] for r in before for d in r["dishes"])
 
 
 def test_empty_cart_cannot_be_previewed(new_user):

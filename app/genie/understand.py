@@ -54,6 +54,44 @@ def is_almost_yes(text: str) -> bool:
     return bool(words) and set(words) <= _YES | _YES_FILLER | {"do"} and not is_clear_yes(text)
 
 
+_NO = {"no", "nope", "nah", "not", "dont", "keep", "nahi", "nahin", "mat", "rehne"}
+_NO_FILLER = {
+    "it", "the", "my", "this", "that", "as", "is", "do", "cart", "old", "one", "first", "thanks", "thank",
+    "you", "please", "ok", "okay", "ji", "karo", "kar", "rakho", "wahi", "wohi", "empty", "bhai", "replace",
+}  # fmt: skip
+
+
+def is_clear_no(text: str) -> bool:
+    """True only if the whole message means no: "no, keep it", "nahi, rehne do"."""
+    words = set(_words(text))
+    return bool(words & _NO) and words <= _NO | _NO_FILLER
+
+
+_SUGGESTION = re.compile(
+    r"\b(?:suggest\w*|(?<!they )recommend\w*|what should (?:i|we)|whats good|what is good"
+    r"|good for (?:now|today)"
+    r"|rain\w*|barish|baarish|monsoon|weather|mausam|garmi|sardi|thand|summer|hot day|cold day"
+    r"|kya (?:khau\w*|khaye|khaaye|khana chahiye|accha))\b"
+)
+
+
+def wants_suggestion(text: str) -> bool:
+    """True if they ask what to eat ("what do you suggest?", "it's raining"), and don't name a dish."""
+    return bool(_SUGGESTION.search(" ".join(_words(text))))
+
+
+_REPLACES = re.compile(
+    r"\b(?:swap|replace|instead|rather|switch|change|remove|delete|cancel|clear|empty|forget|drop"
+    r"|start over|new (?:cart|order)|take (?:it |that |this )?(?:out|off)|get rid"
+    r"|badal\w*|hata\w*|nikal\w*|jagah|ke badle)\b"
+)
+
+
+def wants_to_replace(text: str) -> bool:
+    """True if they asked for something in the cart to go: "swap the dosa for biryani", "dosa hatao"."""
+    return bool(_REPLACES.search(" ".join(_words(text))))
+
+
 _CLAIM = re.compile(
     r"\border(?:ed)?\b.*\b(?:placed|confirmed|confirm ho|ho gaya|ho chuka|on (?:its|the) way)\b"
     r"|\b(?:placed|confirmed|ordered)\b.*\b(?:order|for you)\b",

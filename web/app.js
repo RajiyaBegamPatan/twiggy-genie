@@ -12,10 +12,18 @@ const DIETS = { veg: "Vegetarian", jain: "Jain", eggetarian: "Vegetarian and egg
 // What to say, and which pictures could go with it. The first one this person can eat is shown.
 const EXAMPLES = {
   "Something spicy under ₹300": ["Kadai Paneer", "Schezwan Fried Rice", "Millet Khichdi"],
-  "A light dinner in 30 minutes": ["Quinoa Salad", "Sprouts Chaat"],
   "Masala dosa for two": ["Masala Dosa", "Idli Sambar"],
   "Get my usual": ["Dal Makhani", "Veg Dum Biryani", "Jeera Rice"],
 };
+// From this hour in India. The server picks the dishes; see app/services/moments.py.
+const MEALS = [
+  [0, "What’s good this late at night?", ["Millet Khichdi", "Veg Hakka Noodles", "Idli Sambar"]],
+  [5, "What’s good for breakfast now?", ["Idli Sambar", "Aloo Paratha", "Rava Upma"]],
+  [11, "What’s good for lunch now?", ["Veg Thali", "Lemon Rice"]],
+  [16, "What’s good for a snack now?", ["Vada Pav", "Sprouts Chaat", "Medu Vada"]],
+  [19, "What’s good for dinner now?", ["Paneer Butter Masala", "Millet Khichdi", "Veg Hakka Noodles"]],
+  [23, "What’s good this late at night?", ["Millet Khichdi", "Veg Hakka Noodles", "Idli Sambar"]],
+];
 const STAGES = { PLACED: "Placed", ACCEPTED: "Accepted", PREPARING: "Cooking", OUT_FOR_DELIVERY: "On the way", DELIVERED: "Delivered" };
 const TOOLS = {
   search_restaurants: "Searching restaurants", get_menu: "Reading the menu", add_to_cart: "Adding to your cart",
@@ -306,7 +314,9 @@ function newChat() {
   chatId = null;
   for (const { source } of live.values()) source.close();
   live.clear();
-  const examples = Object.entries(EXAMPLES).map(([text, pictures]) => {
+  const hour = Number(new Intl.DateTimeFormat("en", { hour: "numeric", hourCycle: "h23", timeZone: "Asia/Kolkata" }).format());
+  const [, ask, dishes] = MEALS.findLast(([from]) => from <= hour);
+  const examples = Object.entries({ [ask]: dishes, ...EXAMPLES }).map(([text, pictures]) => {
     const b = button("", "", () => send(text));
     const picture = pictures.find((name) => canEat(name, profile));
     b.append(...(picture ? [serving(picture)] : []), text);
@@ -411,6 +421,11 @@ async function send(text, spoken = false) {
           answer.root.append(el("div", "replies",
             button("primary", preview ? `Yes, order for ${rupees(preview.total)}` : "Yes, order it", () => send("Yes")),
             button("plain", "Change something", () => { $("message").focus(); })));
+        }
+        if (event.asks_to_replace) {
+          answer.root.append(el("div", "replies",
+            button("primary", "Yes, replace it", () => send("Yes")),
+            button("plain", "No, keep my cart", () => send("No, keep my cart"))));
         }
       }
       scrollDown();

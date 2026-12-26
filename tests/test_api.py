@@ -1,7 +1,11 @@
 """Accounts, isolation between users, search filters and the MCP contract."""
 
+import json
+from datetime import datetime
+
 import pytest
 
+from app.services import moments
 from tests.conftest import ToolFailed
 
 REQUIRED_TOOLS = {
@@ -215,3 +219,35 @@ def test_wrong_passwords_are_slowed_down(client):
 )
 def test_words_like_popular_are_not_dish_names(new_user, query):
     assert new_user().call("search_restaurants", query=query)["results"]
+
+
+@pytest.mark.parametrize(
+    ("utc", "meal"),
+    [("02:00", "breakfast"), ("07:00", "lunch"), ("11:00", "snack"), ("14:30", "dinner"),
+     ("17:29", "dinner"), ("17:30", "late_night"), ("20:00", "late_night"), ("23:29", "late_night"),
+     ("23:30", "breakfast")],
+)  # fmt: skip
+def test_the_meal_goes_by_the_clock_in_india(utc, meal):
+    assert moments.meal_at(datetime.fromisoformat(f"2026-12-26T{utc}+00:00")) == meal
+
+
+@pytest.mark.parametrize("city", ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"])
+def test_every_occasion_has_safe_dishes_in_every_city(new_user, city):
+    user = new_user(city=city, diet="veg", allergens=["peanut"], budget=500)
+    for occasion in moments.DISHES:
+        found = user.call("search_restaurants", good_for=occasion)
+        dishes = [d for r in found["results"] for d in r["dishes"]]
+        assert dishes, occasion
+        for dish in dishes:
+            assert moments.suits(dish["name"], occasion) and dish["allowed"]
+            assert "peanut" not in dish["allergens"] and dish["price"] <= 500
+
+
+def test_occasions_only_name_real_dishes():
+    names = {d["name"].split(" (")[0] for d in json.loads(open("data/dishes.json", encoding="utf8").read())}
+    assert {name for dishes in moments.DISHES.values() for name in dishes} <= names
+
+
+def test_good_for_now_says_the_time(new_user):
+    found = new_user().call("search_restaurants", good_for="now")
+    assert found["applied"]["good_for"] in moments.DISHES and "in India" in " ".join(found["notes"])

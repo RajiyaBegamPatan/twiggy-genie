@@ -45,6 +45,16 @@ MESSAGES = {
         "To be clear, nothing is ordered yet. ",
         "Abhi order nahi hua hai. ",
     ),
+    "replace": (
+        "Your cart has {items} from {restaurant}, and one order can only come from one restaurant. "
+        "{dish} is from {other}. Shall I empty your cart and get that instead? Reply yes or no.",
+        "Aapke cart mein {restaurant} se {items} hai, aur ek order ek hi restaurant se ho sakta hai. "
+        "{dish} {other} se hai. Cart khaali karke wo le loon? Haan ya nahi bolo.",
+    ),
+    "that_dish": ("What you asked for", "Aapne jo maanga wo"),
+    "another": ("another restaurant", "doosre restaurant"),
+    "took_out": ("I took out {items}. ", "Maine {items} hata diya. "),
+    "kept": ("Okay, I kept your cart as it is. ", "Theek hai, cart waisa hi hai. "),
     "failed": ("I couldn't place that order. {why}", "Main ye order nahi kar paya. {why}"),
 }
 

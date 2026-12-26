@@ -45,6 +45,7 @@ def preview_order(session: Session, user: User, extra: Extra | None = None) -> P
     cart = load_cart(session, user)
     _check_cart(user, cart, extra)
     total = cart_total(cart)
+    cart.replace_asked = False  # they moved on with this cart, so an earlier refusal no longer counts
     reasons = second_yes_reasons(user, total)
     preview = OrderPreview(
         id="conf_" + secrets.token_urlsafe(18),

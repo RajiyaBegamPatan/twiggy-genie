@@ -2,6 +2,7 @@
 
 from app.genie.say import HINGLISH
 from app.schemas import CartOut, OrderOut, ProfileOut
+from app.services.moments import clock, meal_at
 
 RULES = """\
 You are Genie, the ordering assistant of Twiggy, a food delivery app in India. You help one user find food \
@@ -22,6 +23,9 @@ because a cart holds one restaurant. Then add each dish.
 - When the user is only looking around, suggest up to 3 dishes with price and delivery time. Add nothing.
 - "make it two" or "remove it": update_cart_item. To swap a dish: search for the new one, remove the old \
 one with update_cart_item (quantity 0), add the new one, then call preview_order.
+- If the cart already has food and the user names another dish, add it to the cart. Only take a dish out if \
+they asked for that. If the new dish is from another restaurant, call add_to_cart anyway: the app then asks \
+the user before anything is lost.
 - The saved budget is a guide, not a limit. If an order costs more, don't argue or shrink it: call \
 preview_order, and the app asks the user again by itself.
 - After changing the cart for an order, always finish with preview_order.
@@ -52,10 +56,26 @@ even if they write in Hindi script.
 quantity 2."""
 
 
-def system_prompt(profile: ProfileOut, cart: CartOut, recent: list[OrderOut], chat):
+SUGGEST = """
+- They are asking for a suggestion. It is {clock} in India, time for {meal}. If they named a dish or \
+cuisine, search for that. Otherwise search with good_for and no query: the weather if they mention it, \
+else the meal they mention, else "now". Keep their other wishes, like spicy or a price. Offer up to 3 \
+different kinds of dishes, one per line with restaurant, price and minutes, and say in a few words why \
+each suits. Add nothing yet."""
+
+AGREED = """
+- The user just agreed to empty this cart. Add what they asked for before that, with replace_cart=true for \
+the first dish, then call preview_order."""
+
+
+def system_prompt(
+    profile: ProfileOut, cart: CartOut, recent: list[OrderOut], chat, agreed=False, suggest=False
+):
     allergens, diet = chat.allergens, chat.diet
     lines = [
-        RULES + (HINGLISH_RULES if chat.language == HINGLISH else ""),
+        RULES
+        + (HINGLISH_RULES if chat.language == HINGLISH else "")
+        + (SUGGEST.format(clock=clock(), meal=meal_at().replace("_", " ")) if suggest else ""),
         "",
         "User",
         f"- City: {profile.city}. Diet: {profile.diet}. Allergens: {', '.join(profile.allergens) or 'none'}.",
@@ -72,7 +92,9 @@ def system_prompt(profile: ProfileOut, cart: CartOut, recent: list[OrderOut], ch
             lines.append(f"  - {order.restaurant_name}: {items}")
     if cart.items:
         items = "; ".join(f"{i.quantity} x {i.name} ({i.dish_id}) at ₹{i.unit_price}" for i in cart.items)
-        lines.append(f"\nCart now, from {cart.restaurant_name}: {items}. Total ₹{cart.total}.")
+        lines.append(
+            f"\nCart now, from {cart.restaurant_name}: {items}. Total ₹{cart.total}." + AGREED * agreed
+        )
     else:
         lines.append("\nCart now: empty.")
     return "\n".join(lines)
