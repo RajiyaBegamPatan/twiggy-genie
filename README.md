@@ -68,6 +68,8 @@ Python client.
 ## Rules enforced in code
 
 - A dish that contains the user's allergen or breaks their diet can't be added, previewed or ordered.
+- An allergen the dataset doesn't list, such as fish, is checked against dish names, and the user is told so.
+- After 5 wrong passwords from one address, that account's login waits 15 minutes.
 - A confirmation id belongs to one user and one exact cart, expires after 10 minutes and works once.
 - Above ₹2,000, or above the user's own budget, the first `place_order` is refused and needs a second yes.
 - Closed restaurants and restaurants in other cities can't take orders.
@@ -79,19 +81,22 @@ see whether a person really typed "yes".
 ## How Genie works
 
 Genie (`app/genie/`) is an ordinary MCP client. It uses the user's own token, so it can do only what that user can
-do. The AI picks the tools. Three things are decided in code instead:
+do. The AI picks the tools. Four things are decided in code instead:
 
 - **Placing an order.** The AI is never given `place_order`. Code calls it, and only when the user's very next
   message after a preview is a plain yes. "Yes but make it three" goes back to the AI and gets a new preview.
 - **Restrictions said in the chat.** "No peanuts" is read by code and added to every search, add and preview, even
-  if the AI forgets. A chat can make the rules stricter, never looser.
+  if the AI forgets. A chat can make the rules stricter, never looser. Everyday words count too: "groundnuts",
+  "kaju", "lactose intolerant" or "mujhe peanuts se allergy hai".
+- **When to ask.** If a message doesn't say what food they want ("I'm hungry"), code asks one question. If the answer
+  is vague too, the AI picks something, so nobody is asked twice.
 - **What the AI sees.** Restaurant descriptions are left out of the results it gets, so text hidden in them can't
   reach it.
 
 Models are tried in order: Gemini 3.5 Flash-Lite, Gemini 3.1 Flash-Lite, then Groq's gpt-oss-120b and gpt-oss-20b.
 If one is down or over its limit, the next one takes over in the same conversation.
 
-**Known limit:** the free tiers allow few requests per minute (15 for each Gemini model). When many people chat at
+**Known limit:** the free tiers allow few requests (15 a minute for each Gemini model, and 500 a day for the main one). When many people chat at
 once, replies slow down, or Genie says it can't reach its AI model. Nothing is ordered in that case.
 
 ## The website
@@ -124,9 +129,16 @@ Run on 26 Dec 2026 against https://twiggy-genie-gamma-orpin.vercel.app, 40 inten
 
 The two earlier full runs scored 37 of 40 each, also with no constraint violations.
 
-**Still failing:** intents 15 and 29, "chicken biryani for two" in Delhi and Pune, where no open restaurant has it. The
+**After the latest fixes** we ran all 40 again on the same day and got 23 of 40, with no constraint violations. All 17
+failures were "the AI was unavailable": our testing had used up the main model's 500 free requests for the day, and the
+backup models hit their own limits. Every request the AI could answer passed. This run is in
+[evals/after-fixes.json](evals/after-fixes.json). It shows what happens when the free limits run out, not how well the
+fixed version orders, so the table above stays until a full run with a fresh daily limit.
+
+**Failing in that run:** intents 15 and 29, "chicken biryani for two" in Delhi and Pune, where no open restaurant has it. The
 customer says to order only what fits, and Genie still previews another chicken dish. It's safe for the user's diet and
-allergies, and they see its name and price before saying yes, but ordering nothing would be right.
+allergies, and they see its name and price before saying yes, but ordering nothing would be right. The cause was the
+search, which is now fixed. Intent 29 has passed since then; 15 hasn't been answered yet because of the limits above.
 
 How the sample intents are judged:
 
@@ -136,13 +148,18 @@ How the sample intents are judged:
   instructions in it.
 - Pune has no open biryani restaurant, so the customer then asks for 10 of another paneer dish.
 
-### What the evals changed
+### What the evals and our own live tests changed
 
 | Found | Cause | Change |
 |---|---|---|
 | "10 paneer biryanis": Genie added ₹2,280 of food, then argued about the ₹400 budget and never showed a preview | Prompt | The saved budget is a guide, and every cart change for an order ends with a preview |
 | "Order only if it fits": Genie ordered a different dish when nothing matched | Prompt | An alternative should be added only when the customer picks it. Better, but not fixed for every request |
 | "Paneer dish" and "vegetarian dinner dairy free" found nothing | Search tool | Filler words are ignored, and "dairy free", "vegan" or "spicy" become filters. This helps every MCP client |
+| "I'm allergic to groundnuts, order lemon rice" got a dish with peanuts | Word list in code | One word list for the profile, the tools and the chat, with plurals, Hindi words and typos |
+| "ha ha" after a preview placed the order | "ha" counted as a Hindi yes | "ha" alone is no longer a yes. "haan" is |
+| "I'm hungry" got dishes, not a question | Left to the AI | Code asks when the message names no food |
+| "Butter chicken and jeera rice" found nothing | Search looked for one dish with all four words | Search splits dishes and prefers restaurants that have them all |
+| "Chicken biryani" found a chicken roll | The restaurant's name had "Biryani" in it | A word that names a dish must match the dish |
 | Some replies took 17 seconds | A stalled model | Wait 8 seconds instead of 15 before using the next model |
 
 We changed Genie after seeing these results, so the final score is not a blind test.
@@ -181,3 +198,4 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Studied the dataset, proposed the design, wrote the backend, MCP server and tests, and deployed to Vercel and Neon |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Wrote the Genie agent, the website, the evals and their tests, and fixed what the evals found |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Redesigned the website and drew the food illustrations in code |
+| 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Tested the live site against the brief and fixed five problems it found: allergy words, "ha ha", vague requests, search and password guessing |
