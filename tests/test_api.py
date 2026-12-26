@@ -1,0 +1,120 @@
+"""Accounts, isolation between users, search filters and the MCP contract."""
+
+import pytest
+
+from tests.conftest import ToolFailed
+
+REQUIRED_TOOLS = {
+    "search_restaurants", "get_menu", "add_to_cart", "view_cart",
+    "preview_order", "place_order", "track_order", "cancel_order",
+}  # fmt: skip
+
+
+def signup(client, email, **extra):
+    data = {"email": email, "password": "correct horse", "name": "Test", "address": "12 MG Road", **extra}
+    return client.post("/api/auth/signup", json=data)
+
+
+def test_sign_up_log_in_and_log_out(client):
+    assert signup(client, "asha@example.com", diet="non-veg", city="bangalore").status_code == 201
+    me = client.get("/api/me").json()
+    assert (me["diet"], me["city"]) == ("nonveg", "Bengaluru")
+    assert signup(client, "ASHA@example.com").json()["error"]["code"] == "EMAIL_TAKEN"
+
+    client.post("/api/auth/logout")
+    assert client.get("/api/me").status_code == 401
+    wrong = client.post("/api/auth/login", json={"email": "asha@example.com", "password": "wrong"})
+    assert wrong.status_code == 401
+    right = client.post("/api/auth/login", json={"email": "asha@example.com", "password": "correct horse"})
+    assert right.status_code == 200 and client.get("/api/me").status_code == 200
+    client.cookies.clear()
+
+
+def test_login_cookie_is_protected(client):
+    cookie = signup(client, "cookie@example.com").headers["set-cookie"].lower()
+    client.cookies.clear()
+    assert "httponly" in cookie and "samesite=lax" in cookie
+
+
+@pytest.mark.parametrize("bad", [{"diet": "keto"}, {"city": "Paris"}, {"budget": -5}])
+def test_bad_profiles_are_rejected(client, bad):
+    assert client.post("/api/eval/token", json=bad).status_code == 422
+
+
+def test_eval_users_cannot_log_in(client):
+    for password in ("", "password"):
+        body = {"email": "eval-x@eval.invalid", "password": password}
+        assert client.post("/api/auth/login", json=body).status_code == 401
+
+
+@pytest.mark.parametrize("header", [None, "Bearer wrong", "Bearer ", "Basic abc"])
+def test_mcp_needs_a_valid_token(client, header):
+    headers = {"Authorization": header} if header else {}
+    response = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=headers)
+    assert response.status_code == 401 and "www-authenticate" in response.headers
+
+
+def test_users_cannot_see_each_other(new_user, client):
+    alice, bob = new_user(), new_user()
+    alice.call("add_to_cart", dish_id="D0001")
+    assert bob.call("view_cart")["items"] == []
+    order = alice.call("place_order", confirmation_id=alice.call("preview_order")["confirmation_id"])
+    for tool in ("track_order", "cancel_order"):
+        with pytest.raises(ToolFailed, match="ORDER_NOT_FOUND"):
+            bob.call(tool, order_id=order["order_id"])
+    assert client.get(f"/api/orders/{order['order_id']}", headers=bob.headers).status_code == 404
+
+
+def test_tools_have_the_required_names_and_schemas(new_user):
+    tools = {tool["name"]: tool for tool in new_user().rpc("tools/list")["tools"]}
+    assert REQUIRED_TOOLS <= set(tools)
+    for tool in tools.values():
+        assert tool["description"] and tool["inputSchema"]["type"] == "object"
+        assert tool["outputSchema"]["type"] == "object"
+    assert "confirmation_id" in tools["place_order"]["inputSchema"]["required"]
+
+
+def test_search_filters(new_user):
+    user = new_user()
+    found = user.call(
+        "search_restaurants", max_price=300, min_spice=3, max_eta_minutes=35, min_rating=4, limit=20
+    )
+    assert found["results"]
+    for restaurant in found["results"]:
+        assert restaurant["rating"] >= 4
+        for dish in restaurant["dishes"]:
+            assert dish["price"] <= 300 and dish["spice_level"] >= 3 and dish["eta_minutes"] <= 35
+            assert dish["eta_minutes"] == dish["prep_minutes"] + restaurant["travel_minutes"]
+
+
+def test_search_understands_plurals_and_filler_words(new_user):
+    found = new_user(city="Chennai").call("search_restaurants", query="some Paneer Biryanis")
+    names = [d["name"] for r in found["results"] for d in r["dishes"]]
+    assert names and all("Paneer Biryani" in name for name in names)
+
+
+def test_search_says_what_the_city_has_when_a_dish_is_missing(new_user):
+    """No open restaurant in Pune sells biryani, although a sample request asks for it."""
+    found = new_user(city="Pune").call("search_restaurants", query="paneer biryani")
+    assert found["results"] == [] and found["hidden_for_safety"] == {}
+    assert any("Cuisines open in Pune" in note and "Biryani" not in note for note in found["notes"])
+
+
+def test_menu_shows_all_dishes_and_marks_blocked_ones(new_user):
+    menu = new_user(diet="veg").call("get_menu", restaurant_id="R001")
+    assert len(menu["dishes"]) == 25
+    assert all(d["allowed"] == (d["veg_type"] == "veg") for d in menu["dishes"])
+
+
+def test_unknown_ids(new_user):
+    user = new_user()
+    with pytest.raises(ToolFailed, match="RESTAURANT_NOT_FOUND"):
+        user.call("get_menu", restaurant_id="R999")
+    with pytest.raises(ToolFailed, match="DISH_NOT_FOUND"):
+        user.call("add_to_cart", dish_id="D9999")
+
+
+@pytest.mark.parametrize("quantity", [0, -1, 51])
+def test_bad_quantities(new_user, quantity):
+    with pytest.raises(ToolFailed):
+        new_user().call("add_to_cart", dish_id="D0001", quantity=quantity)

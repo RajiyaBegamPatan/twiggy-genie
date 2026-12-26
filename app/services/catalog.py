@@ -83,10 +83,24 @@ def _words(text: str) -> list[str]:
     return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]
 
 
-def _text_matches(query: str, dish: Dish) -> bool:
-    wanted = [w for w in _words(query) if w not in FILLER_WORDS]
-    available = set(_words(f"{dish.name} {dish.restaurant.name} {dish.restaurant.cuisine}"))
-    return all(word in available for word in wanted)
+def _text_match(query: str, dishes: list[Dish]) -> list[Dish]:
+    """Dishes that contain every word of the query.
+
+    Dish names win. Only if no dish name matches do we also look at restaurant names and
+    cuisines. Otherwise "paneer biryani" would find a paneer salad at "Biryani Hub".
+    """
+    wanted = {w for w in _words(query) if w not in FILLER_WORDS}
+    by_name = [d for d in dishes if wanted <= set(_words(d.name))]
+    if by_name:
+        return by_name
+    return [
+        d for d in dishes if wanted <= set(_words(f"{d.name} {d.restaurant.name} {d.restaurant.cuisine}"))
+    ]
+
+
+def _open_cuisines(session: Session, city: str) -> list[str]:
+    stmt = select(Restaurant.cuisine).where(Restaurant.city == city, Restaurant.is_open.is_(True))
+    return sorted(session.scalars(stmt.distinct()))
 
 
 def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
@@ -121,12 +135,13 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
     travel: dict[str, int] = {}
     hidden: Counter[str] = Counter()
     by_restaurant: dict[str, list[Dish]] = {}
-    for dish in session.scalars(stmt):
+    dishes = list(session.scalars(stmt))
+    if f.query:
+        dishes = _text_match(f.query, dishes)
+    for dish in dishes:
         r = dish.restaurant
         if r.id not in travel:
             travel[r.id] = travel_for(user, r)[1]
-        if f.query and not _text_matches(f.query, dish):
-            continue
         if f.max_eta_minutes is not None and dish.prep_minutes + travel[r.id] > f.max_eta_minutes:
             continue
         block = check_dish(user, dish, extra_allergens)
@@ -159,7 +174,10 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
     if f.max_price is None and user.budget:
         notes.append(f"Used the user's default budget of ₹{user.budget} as the maximum dish price.")
     if not results:
-        notes.append("Nothing safe matched. Tell the user, and offer to change one of the filters.")
+        notes.append(
+            "Nothing safe matched. Tell the user, and offer a change. "
+            f"Cuisines open in {user.city}: {', '.join(_open_cuisines(session, user.city))}."
+        )
     if unknown := unverifiable_allergens(user):
         notes.append(f"Our menu data has no information about: {', '.join(unknown)}. Tell the user.")
 
