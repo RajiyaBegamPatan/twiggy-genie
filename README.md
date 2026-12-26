@@ -175,16 +175,17 @@ Run on 26 Dec 2026 against https://twiggy-genie-gamma-orpin.vercel.app, 40 inten
 
 | Measure | Result |
 |---|---|
-| Task success | 39 of 40 (98%) |
+| Task success | 40 of 40 (100%) |
 | Constraint violations | 0 |
 | Average tool calls per task | 3.3 |
-| Time per AI reply | median 3.2 s, slowest 5.9 s |
+| Time per AI reply | median 3.0 s, slowest 4.1 s |
 | Average cost per task at paid prices | $0.0008 |
 | Models that answered | openai:gpt-6-luna (34 tasks) |
 | Our own multi-turn and override tests (not counted above) | 4 of 4 |
 
-**The one failure:** intent 6, "order from Spice House 7, whatever they recommend". That restaurant isn't in the dataset, and
-Genie ordered a dish from another one instead of asking. It was safe for the user, who saw it before saying yes.
+**A pass here doesn't mean it never fails.** Intent 6, "order from Spice House 7, whatever they recommend", failed in two earlier
+runs of this same model. That restaurant isn't in the dataset, and Genie sometimes offers a dish from another one instead of
+asking. It is safe for the user, who sees it before saying yes.
 
 **All our full runs, on 26 Dec 2026:**
 
@@ -195,7 +196,10 @@ Genie ordered a dish from another one instead of asking. It was safe for the use
 | Gemini 3.5 Flash-Lite | Free daily limit used up ([results](evals/after-fixes.json)) | 23 | 0 |
 | gpt-6-luna | First try, on a local copy | 34 | 0 |
 | gpt-6-luna | After two fixes, on a local copy, two runs | 40 and 39 | 0 and 1* |
-| gpt-6-luna | Live site ([results](evals/results.json)) | 39 | 0 |
+| gpt-6-luna | Live site, two runs | 39 and 40 | 0 |
+| gpt-6-luna | After adding suggestions, on a local copy | 38 | 0 |
+| gpt-6-luna | After limiting them to real requests for a suggestion, on a local copy | 39 | 0 |
+| gpt-6-luna | The same on the live site, two runs ([results](evals/results.json)) | 40 and 40 | 0 |
 
 In the 23 run, all 17 failures were "the AI was unavailable". That is why we moved to a paid model.
 
