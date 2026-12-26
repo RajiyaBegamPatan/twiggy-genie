@@ -8,6 +8,18 @@ Order food from any AI assistant, over MCP. Built for India AI Open, Round 2 (AI
 - **MCP server** at `/mcp`: Streamable HTTP, one bearer token per user
 - **Genie:** a chat website with a live cart, visible tool steps and live order tracking
 
+[ARCHITECTURE.md](ARCHITECTURE.md) has the diagrams, data model and trade-offs.
+
+## Try it in a minute
+
+No test login is needed:
+
+- **Website:** choose a diet and allergens on the first screen and press **Start ordering**. You get your own guest
+  account and cart. Try "something spicy under ₹300", then "make it two", then "yes".
+- **Sign up and log in:** open your profile (top right) and choose **Create an account**. The email isn't checked, so
+  a made-up one works. We don't share one login, because everyone using it would share one cart.
+- **API and MCP:** [get a test token](#get-a-test-token).
+
 ## Run it
 
 Needs Python 3.12 or newer.
@@ -41,15 +53,38 @@ call `POST /api/me/mcp-token` instead.
 
 ## Connect an MCP client
 
-MCP Inspector:
+The address is `https://twiggy-genie-gamma-orpin.vercel.app/mcp`, or `http://localhost:8000/mcp` on your computer. Every
+client needs the header `Authorization: Bearer YOUR_TOKEN`. On the website, **Connect your AI** makes a token for you.
+
+**MCP Inspector** (tested):
 
 ```bash
 npx @modelcontextprotocol/inspector --cli http://localhost:8000/mcp --transport http \
   --header "Authorization: Bearer YOUR_TOKEN" --method tools/list
 ```
 
-Or run `python scripts/try_mcp.py http://localhost:8000`, which places and cancels an order with the official
-Python client.
+**Official Python client** (tested): `python scripts/try_mcp.py http://localhost:8000` places and cancels an order.
+
+**Claude Code** (from its documentation, not tested by us):
+
+```bash
+claude mcp add --transport http twiggy https://twiggy-genie-gamma-orpin.vercel.app/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+**Cursor** (from its documentation, not tested by us), in `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "url": "https://twiggy-genie-gamma-orpin.vercel.app/mcp",
+      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
+    }
+  }
+}
+```
+
+Then ask your assistant: "Find me something spicy under ₹300 on Twiggy."
 
 ## Tools
 
@@ -189,7 +224,8 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | G1 Streaming with tool steps | Done |
 | G2 Memory of past orders | Basic: Genie sees the last 3 orders, for "my usual" |
 | G3 Live order tracking in the chat | Done, over server-sent events |
-| Voice, Hinglish, group orders | Not started |
+| Bonus: Hinglish | Basic: Genie understands and answers in Hinglish, and code reads allergies like "bina dairy ke". Tried by hand, not part of the evals |
+| Bonus: voice, group orders | Not started |
 
 ## AI usage log
 
