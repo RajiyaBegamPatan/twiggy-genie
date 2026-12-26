@@ -6,7 +6,14 @@ import pytest
 
 from app.genie import agent
 from app.genie.llm import LlmUnavailable, Reply
-from app.genie.understand import is_clear_yes, is_vague, language, mentioned_diet
+from app.genie.understand import (
+    claims_an_order,
+    is_almost_yes,
+    is_clear_yes,
+    is_vague,
+    language,
+    mentioned_diet,
+)
 from app.services.guardrails import mentioned_allergens
 from tests.test_guardrails import find_dish
 
@@ -307,7 +314,7 @@ def test_genie_asks_once_and_then_acts(genie):
 def test_a_laugh_after_the_preview_does_not_order(genie):
     say = genie()
     say("mysore dosa", ADD, PREVIEW)
-    say("ha ha", "Shall I order it?")
+    assert "nothing is ordered yet" in text_of(say("ha ha"))
     assert say.orders() == []
 
 
@@ -347,9 +354,9 @@ def test_a_whole_order_in_hinglish(genie):
     say = genie()
     preview = text_of(say("mysore dosa mangwao", ADD, PREVIEW))
     assert "Order kar doon?" in preview and "₹343" in preview
-    done = say("haan do", "Do chahiye?")  # could mean "yes, two", so it isn't a yes
+    done = say("haan do")  # could mean "yes, two", so we show the preview again
+    assert "Abhi order nahi hua" in text_of(done) and "Order kar doon?" in text_of(done)
     assert say.orders() == [] and done[-1]["language"] == "hinglish"
-    say("preview dikhao", PREVIEW)
     assert "order ho gaya" in text_of(say("हाँ कर दो"))
     assert len(say.orders()) == 1
 
@@ -368,3 +375,47 @@ def test_an_allergy_in_hindi_script_blocks_the_dish(genie):
     peanut_dish = find_dish(city="Delhi", allergen="peanut")["id"]
     say("मुझे मूंगफली से एलर्जी है, लेमन राइस मंगवा दो", ("add_to_cart", {"dish_id": peanut_dish}), "Nahi.")
     assert say.cart()["items"] == []
+
+
+@pytest.mark.parametrize("text", ["haan do", "ok thanks", "ha ha", "accha", "हाँ दो"])
+def test_almost_a_yes(text):
+    assert is_almost_yes(text)
+
+
+@pytest.mark.parametrize(
+    "text", ["yes", "no", "is it spicy?", "make it two", "yes but no onion", "nahi", "yes लेकिन"]
+)
+def test_not_almost_a_yes(text):
+    assert not is_almost_yes(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Your order has been placed!", "Great, I've placed your order.", "Aapka order confirm ho gaya hai!",
+     "Order pehle hi confirm ho chuka hai!", "Your order is on its way.", "Sure! Order confirmed. Enjoy."],
+)  # fmt: skip
+def test_claims_of_an_order_are_noticed(text):
+    assert claims_an_order(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Shall I place this order?", "Your order hasn't been placed yet.", "Order abhi confirm nahi hua hai.",
+     "Once the order is placed, you can track it.", "Would you like to order one of these?",
+     "I found a dosa for \u20b9272.", "Inmein se kuch order karun?"],
+)  # fmt: skip
+def test_ordinary_answers_are_not_claims(text):
+    assert not claims_an_order(text)
+
+
+def test_a_false_claim_is_replaced_by_the_real_preview(genie):
+    say = genie()
+    say("mysore dosa", ADD, PREVIEW)
+    events = say("hmm looks tasty", "Your order is confirmed!")
+    kinds = [e["type"] for e in events]
+    assert kinds.index("retract") < kinds.index("preview")
+    assert "nothing is ordered yet" in text_of(events) and say.orders() == []
+    say("yes")  # the preview is real, so this yes counts
+    assert len(say.orders()) == 1
+    # Now it's true, so it stays.
+    assert "retract" not in [e["type"] for e in say("great", "Your order is on its way.")]

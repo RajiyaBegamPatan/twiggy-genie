@@ -3,12 +3,13 @@
 Genie is an ordinary MCP client. It uses the user's own token, so it can do exactly what that
 user can do and nothing more.
 
-Three decisions are made here in code, not by the AI:
+Some decisions are made here in code, not by the AI:
 1. The AI is never given the place_order tool. Only _place_order() below calls it, and only when
    the user's very next message after a preview is a clear yes.
 2. Allergens and diets mentioned in the chat are added to every search, add and preview.
 3. If a message doesn't say what food they want ("I'm hungry"), we ask one question. Only once:
    if the answer is vague too, the AI picks something.
+4. If the AI says an order was placed when it wasn't, we take that back and show the real preview.
 """
 
 import json
@@ -73,6 +74,7 @@ class Genie:
         self.recent_orders = recent_orders
         self.emit = emit
         self.turn: list[dict] = []
+        self.used: set[str] = set()  # tools called for this message
         self.found: list[dict] = []  # dishes seen in this message's searches
         self.stats = {"tool_calls": 0, "ai_calls": 0, "tokens_in": 0, "tokens_out": 0, "model": None}
 
@@ -97,6 +99,8 @@ class Genie:
             try:
                 if pending and understand.is_clear_yes(text):
                     await self._place_order(pending)
+                elif pending and understand.is_almost_yes(text):
+                    await self._preview_again("not_ordered")
                 elif ask:
                     self.chat.asked = True
                     await self._say("vague")
@@ -149,6 +153,8 @@ class Genie:
             messages.append(reply.message)
             self.turn.append(reply.message)
             calls = reply.message.get("tool_calls")
+            if not calls and await self._false_claim(reply.message):
+                return
             if not calls:
                 if dishes := suggested(reply.message["content"], self.found):
                     await self.emit({"type": "suggestions", "dishes": dishes})
@@ -192,6 +198,29 @@ class Genie:
             reasons=reasons_text(self.chat.language, reasons),
         )
 
+    async def _preview_again(self, intro: str) -> None:
+        ok, preview = await self._call("preview_order", {})
+        if ok:
+            await self._ask_for_yes(preview, say(self.chat.language, intro))
+        else:
+            await self._say("failed", why=plain(preview))
+
+    async def _false_claim(self, message: dict) -> bool:
+        """If the AI said it ordered what is still in the cart, replace that with the truth."""
+        if "track_order" in self.used or not understand.claims_an_order(message["content"]):
+            return False
+        cart = (await self._call("view_cart", {}, show=False))[1]
+        if not cart["items"] and self.recent_orders:
+            return False  # it's talking about an order that was really placed
+        log.warning("The AI claimed an order that wasn't placed")
+        message["content"] = ""
+        await self.emit({"type": "retract"})
+        if cart["items"]:
+            await self._preview_again("not_ordered")
+        else:
+            await self._say("not_ordered")
+        return True
+
     async def _place_order(self, pending: dict) -> None:
         ok, result = await self._call(
             "place_order",
@@ -202,12 +231,8 @@ class Genie:
         elif "SECOND_YES_REQUIRED" in result:
             self.chat.pending = pending | {"second_yes": True}
             await self._say("second_yes", reasons=reasons_text(self.chat.language, pending["reasons"]))
-        else:  # it expired, or the cart changed in another tab: show a fresh preview
-            ok, preview = await self._call("preview_order", {})
-            if ok:
-                await self._ask_for_yes(preview, say(self.chat.language, "changed"))
-            else:
-                await self._say("failed", why=plain(result))
+        else:  # it expired, or the cart changed in another tab
+            await self._preview_again("changed")
 
     # ---------- tools ----------
     async def _call(self, name: str, arguments: dict, show: bool = True) -> tuple[bool, dict | str]:
@@ -242,6 +267,7 @@ class Genie:
                     "summary": summarise(name, arguments, result) if ok else refusal_summary(result),
                 }
             )
+        self.used.add(name)
         if ok and name == "search_restaurants":
             self.found += [d | {"restaurant_name": r["name"]} for r in result["results"] for d in r["dishes"]]
         if ok and name in ("add_to_cart", "update_cart_item"):

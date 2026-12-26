@@ -116,7 +116,7 @@ see whether a person really typed "yes".
 ## How Genie works
 
 Genie (`app/genie/`) is an ordinary MCP client. It uses the user's own token, so it can do only what that user can
-do. The AI picks the tools. Four things are decided in code instead:
+do. The AI picks the tools. Five things are decided in code instead:
 
 - **Placing an order.** The AI is never given `place_order`. Code calls it, and only when the user's very next
   message after a preview is a plain yes. "Yes but make it three" goes back to the AI and gets a new preview.
@@ -125,6 +125,8 @@ do. The AI picks the tools. Four things are decided in code instead:
   "kaju", "lactose intolerant" or "mujhe peanuts se allergy hai".
 - **When to ask.** If a message doesn't say what food they want ("I'm hungry"), code asks one question. If the answer
   is vague too, the AI picks something, so nobody is asked twice.
+- **What counts as ordered.** If the AI says an order was placed when it wasn't, code takes that back and shows the
+  real preview. An almost-yes, like "ok thanks", gets the preview again.
 - **What the AI sees.** Restaurant descriptions are left out of the results it gets, so text hidden in them can't
   reach it.
 
@@ -204,6 +206,7 @@ How the sample intents are judged:
 | "I'm hungry" got dishes, not a question | Left to the AI | Code asks when the message names no food |
 | "Butter chicken and jeera rice" found nothing | Search looked for one dish with all four words | Search splits dishes and prefers restaurants that have them all |
 | "Chicken biryani" found a chicken roll | The restaurant's name had "Biryani" in it | A word that names a dish must match the dish |
+| After a preview, "haan do" got "your order is confirmed", but nothing was ordered | The AI made it up | Code checks such claims, and handles an almost-yes without the AI |
 | Some replies took 17 seconds | A stalled model | Wait 8 seconds instead of 15 before using the next model |
 
 We changed Genie after seeing these results, so the final score is not a blind test.

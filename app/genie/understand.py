@@ -48,6 +48,29 @@ def is_clear_yes(text: str) -> bool:
     return says_yes and set(words) <= _YES | _YES_FILLER
 
 
+def is_almost_yes(text: str) -> bool:
+    """Only words that go with a yes, but not a clear one: "haan do", "ok thanks", "ha ha"."""
+    words = _words(text)
+    return bool(words) and set(words) <= _YES | _YES_FILLER | {"do"} and not is_clear_yes(text)
+
+
+_CLAIM = re.compile(
+    r"\border(?:ed)?\b.*\b(?:placed|confirmed|confirm ho|ho gaya|ho chuka|on (?:its|the) way)\b"
+    r"|\b(?:placed|confirmed|ordered)\b.*\b(?:order|for you)\b",
+    re.IGNORECASE,
+)
+_NOT_A_CLAIM = re.compile(
+    r"\?|n[o']t\b|\b(?:nahi|nahin|once|when|after|before|until|if|to be|can be|will be|jab|agar|baad)\b",
+    re.IGNORECASE,
+)
+
+
+def claims_an_order(answer: str) -> bool:
+    """True if the AI says an order was placed. It can't place one, so this needs checking."""
+    sentences = re.findall(r"[^.!?\n]+[.!?]?", answer.replace("\u2019", "'"))
+    return any(_CLAIM.search(s) and not _NOT_A_CLAIM.search(s) for s in sentences)
+
+
 # A message made only of these words says nothing about which food they want.
 _VAGUE = set(
     """

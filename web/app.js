@@ -330,6 +330,8 @@ function addGenie() {
       // Some AI models add **bold** marks even when told not to.
       words.textContent = (words.textContent + text).trimStart().replaceAll("**", "");
     },
+    /** Take back the last words, because the server found they weren't true. */
+    unsay() { words?.remove(); words = null; },
     /** Dishes Genie suggests, as cards. Their lines in the text would only repeat the cards. */
     offer(dishes) {
       const isListed = (line) => /^\s*([-•*]|\d+[.)])\s/.test(line) && dishes.some((d) => line.includes(d.name));
@@ -395,6 +397,7 @@ async function send(text, spoken = false) {
       if (event.type === "start") chatId = event.chat_id;
       else if (event.type === "text" || event.type === "error") answer.say(event.text);
       else if (event.type === "tool") answer.step(event);
+      else if (event.type === "retract") answer.unsay();
       else if (event.type === "suggestions") answer.offer(event.dishes);
       else if (event.type === "cart") renderBill(event.cart);
       else if (event.type === "preview") { preview = event.preview; renderBill(preview.cart); }

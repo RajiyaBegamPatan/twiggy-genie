@@ -37,6 +37,10 @@ MESSAGES = {
         "Something changed since that preview, so here it is again. ",
         "Us preview ke baad kuch badal gaya, isliye phir se dekh lo. ",
     ),
+    "not_ordered": (
+        "To be clear, nothing is ordered yet. ",
+        "Abhi order nahi hua hai. ",
+    ),
     "failed": ("I couldn't place that order. {why}", "Main ye order nahi kar paya. {why}"),
 }
 

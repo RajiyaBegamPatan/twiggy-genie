@@ -99,6 +99,7 @@ and the database allows one order per confirmation id. We tested this on the liv
 | There is something to search for | Search now. Don't ask what the profile already says | AI |
 | The user wants to order | Fill the cart, show a preview and wait | AI, but code asks for the yes |
 | The next message is a plain yes | Place the order | Code |
+| An almost-yes ("ok thanks", "haan do") | Say nothing is ordered yet, and show the preview again | Code |
 | "Yes, but make it two" | Not a plain yes: change the cart, then show a new preview | Code sends it to the AI |
 
 At first the AI alone decided when to ask. "I'm hungry" then got a list of dishes instead of a question, so that case
@@ -115,6 +116,7 @@ moved into code.
 | An allergen the dataset doesn't list, such as fish | Checked against dish names, and the user is told so |
 | Hidden instructions in restaurant descriptions | Genie's AI never receives descriptions. Other assistants get cleaned text. No tool can change the address |
 | An order without a yes | The confirmation id, and Genie's AI never sees `place_order` |
+| The AI says "order confirmed" when it isn't | Code notices the claim, removes it and shows the real preview |
 | One user reaching another's data | Every query filters by the user who owns the token |
 | A leaked database | Passwords are stored as scrypt hashes, and tokens as SHA-256 hashes |
 | Password guessing | 5 wrong tries from one address, then a 15 minute wait |

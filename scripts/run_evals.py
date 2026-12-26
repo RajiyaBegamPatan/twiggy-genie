@@ -139,6 +139,8 @@ class Customer:
                     self.chat_id = event["chat_id"]
                 elif kind in ("text", "error"):
                     turn["genie"] += event["text"]
+                elif kind == "retract":  # Genie took its words back
+                    turn["genie"] = ""
                 elif kind == "tool" and event["state"] != "running":
                     turn["tools"].append({k: event[k] for k in ("name", "arguments", "state", "summary")})
                 elif kind == "cart":
