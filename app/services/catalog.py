@@ -23,8 +23,9 @@ from app.services.sanitize import clean_description
 DISHES_PER_RESTAURANT = 4
 # Words that don't describe food, so they shouldn't stop a dish from matching.
 FILLER_WORDS = {
-    "a", "an", "and", "any", "best", "breakfast", "dinner", "dish", "dishe", "food", "for", "from", "good",
-    "in", "item", "lunch", "me", "meal", "of", "option", "order", "please", "some", "something", "the", "with",
+    "a", "an", "and", "any", "best", "breakfast", "dinner", "dish", "dishe", "food", "for", "from",
+    "good", "in", "item", "lunch", "me", "meal", "of", "option", "order", "please", "some", "something",
+    "the", "with",
     # These become filters in _read_query:
     "jain", "mild", "spicy", "vegan", "vegetarian",
 }  # fmt: skip
