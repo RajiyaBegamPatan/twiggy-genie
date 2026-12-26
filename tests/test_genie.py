@@ -6,7 +6,8 @@ import pytest
 
 from app.genie import agent
 from app.genie.llm import LlmUnavailable, Reply
-from app.genie.understand import is_clear_yes, mentioned_allergens, mentioned_diet
+from app.genie.understand import is_clear_yes, mentioned_diet
+from app.services.guardrails import mentioned_allergens
 from tests.test_guardrails import find_dish
 
 

@@ -24,6 +24,7 @@ from app.genie.llm import Llm, LlmUnavailable
 from app.genie.prompt import system_prompt
 from app.genie.trace import for_ai, plain, refusal_summary, summarise
 from app.schemas import CartOut, OrderOut, ProfileOut
+from app.services.guardrails import mentioned_allergens
 
 log = logging.getLogger(__name__)
 
@@ -99,7 +100,7 @@ class Genie:
         )
 
     def _note_restrictions(self, text: str) -> None:
-        self.chat.allergens = sorted({*self.chat.allergens, *understand.mentioned_allergens(text)})
+        self.chat.allergens = sorted({*self.chat.allergens, *mentioned_allergens(text)})
         self.chat.diet = understand.mentioned_diet(text) or self.chat.diet
 
     async def _say(self, text: str) -> None:

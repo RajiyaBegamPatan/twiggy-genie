@@ -2,7 +2,7 @@
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, contains_eager
@@ -11,12 +11,23 @@ from app.errors import TwiggyError
 from app.models import Dish, Restaurant, User
 from app.schemas import DishOut, MenuOut, RestaurantOut, SearchHit, SearchOut
 from app.services import geo
-from app.services.guardrails import Extra, check_dish, unverifiable_allergens
+from app.services.guardrails import (
+    AVOID_PHRASE,
+    Extra,
+    check_dish,
+    mentioned_allergens,
+    unverifiable_allergens,
+)
 from app.services.sanitize import clean_description
 
 DISHES_PER_RESTAURANT = 4
 # Words that don't describe food, so they shouldn't stop a dish from matching.
-FILLER_WORDS = {"a", "an", "and", "any", "food", "for", "from", "in", "me", "of", "some", "the", "with"}
+FILLER_WORDS = {
+    "a", "an", "and", "any", "best", "breakfast", "dinner", "dish", "dishe", "food", "for", "from", "good",
+    "in", "item", "lunch", "me", "meal", "of", "option", "order", "please", "some", "something", "the", "with",
+    # These become filters in _read_query:
+    "jain", "mild", "spicy", "vegan", "vegetarian",
+}  # fmt: skip
 
 
 @dataclass
@@ -83,6 +94,26 @@ def _words(text: str) -> list[str]:
     return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]
 
 
+def _read_query(f: SearchFilters) -> SearchFilters:
+    """Turn words like "dairy free", "vegan" or "spicy" into filters.
+
+    Otherwise we would look for a dish called "vegetarian dinner dairy free" and find nothing.
+    This only ever adds restrictions. It never removes one.
+    """
+    words = set(_words(f.query))
+    allergens = {*f.extra.allergens, *mentioned_allergens(f.query)}
+    if "vegan" in words:
+        allergens |= {"dairy", "egg"}
+    return replace(
+        f,
+        query=AVOID_PHRASE.sub(" ", f.query),
+        veg_only=f.veg_only or bool(words & {"vegetarian", "vegan"}),
+        min_spice=3 if "spicy" in words and f.min_spice is None else f.min_spice,
+        max_spice=1 if "mild" in words and f.max_spice is None else f.max_spice,
+        extra=Extra(allergens=tuple(sorted(allergens)), diet="jain" if "jain" in words else f.extra.diet),
+    )
+
+
 def _text_match(query: str, dishes: list[Dish]) -> list[Dish]:
     """Dishes that contain every word of the query.
 
@@ -104,6 +135,9 @@ def _open_cuisines(session: Session, city: str) -> list[str]:
 
 
 def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
+    if f.query:
+        f = _read_query(f)
+
     # Asking for a price in this message beats the default budget saved in the profile.
     max_price = f.max_price if f.max_price is not None else user.budget
 

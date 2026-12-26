@@ -118,3 +118,33 @@ def test_unknown_ids(new_user):
 def test_bad_quantities(new_user, quantity):
     with pytest.raises(ToolFailed):
         new_user().call("add_to_cart", dish_id="D0001", quantity=quantity)
+
+
+@pytest.mark.parametrize("query", ["paneer dish", "any paneer dishes please"])
+def test_search_ignores_words_that_are_not_food(new_user, query):
+    found = new_user(diet="veg", city="Pune").call("search_restaurants", query=query)
+    assert found["total_dishes"] > 0
+    assert all("Paneer" in d["name"] for r in found["results"] for d in r["dishes"])
+
+
+@pytest.mark.parametrize(
+    ("query", "avoiding"),
+    [
+        ("vegetarian dinner dairy free", ["dairy"]),
+        ("vegan dinner", ["dairy", "egg"]),
+        ("food without peanuts or soy", ["peanut", "soy"]),
+    ],
+)
+def test_search_turns_restrictions_in_the_query_into_filters(new_user, query, avoiding):
+    found = new_user(diet="nonveg", city="Pune").call("search_restaurants", query=query)
+    dishes = [d for r in found["results"] for d in r["dishes"]]
+    assert dishes and found["applied"]["avoiding_allergens"] == avoiding
+    assert not any(set(d["allergens"]) & set(avoiding) for d in dishes)
+    if "veg" in query:
+        assert {d["veg_type"] for d in dishes} == {"veg"}
+
+
+def test_jain_and_spicy_in_the_query_become_filters(new_user):
+    found = new_user(diet="nonveg", city="Delhi").call("search_restaurants", query="spicy jain food")
+    dishes = [d for r in found["results"] for d in r["dishes"]]
+    assert dishes and all(d["jain_friendly"] and d["spice_level"] >= 3 for d in dishes)

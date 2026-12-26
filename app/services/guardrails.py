@@ -3,6 +3,7 @@
 These are plain functions with no AI involved, so no prompt can talk them out of a decision.
 """
 
+import re
 from dataclasses import dataclass
 
 from app.config import get_settings
@@ -128,3 +129,28 @@ def second_yes_reasons(user: User, total: int) -> list[str]:
 def unverifiable_allergens(user: User) -> list[str]:
     """Allergens our data knows nothing about. We say so instead of pretending to check them."""
     return sorted(set(user.allergens) - set(KNOWN_ALLERGENS))
+
+
+# ---------- reading "no peanuts" from text ----------
+_FOOD = "|".join(
+    sorted(
+        {a.replace("_", "[ -]") for a in (*KNOWN_ALLERGENS, *ALLERGEN_ALIASES)} | {"tree[ -]nuts"},
+        key=len,
+        reverse=True,
+    )
+)
+_LIST = rf"(?:{_FOOD})s?(?:(?:\s*,\s*(?:and\s+|or\s+|no\s+)?|\s+(?:and|or)\s+(?:no\s+)?)(?:{_FOOD})s?)*"
+AVOID_PHRASE = re.compile(
+    rf"\b(?:no|without|avoid|avoiding|allergic\s+to|allergy\s+to|(?:don'?t|do\s+not|can'?t|cannot)\s+eat)"
+    rf"\s+(?:any\s+)?({_LIST})\b"
+    rf"|\b({_FOOD})s?[ -](?:free|allergy)\b",
+    re.IGNORECASE,
+)
+
+
+def mentioned_allergens(text: str) -> list[str]:
+    """'no peanuts or dairy, gluten free' -> ['dairy', 'gluten', 'peanut']"""
+    found: list[str] = []
+    for match in AVOID_PHRASE.finditer(text):
+        found += re.findall(rf"\b(?:{_FOOD})s?\b", match.group(0), re.IGNORECASE)
+    return normalise_allergens(found)
