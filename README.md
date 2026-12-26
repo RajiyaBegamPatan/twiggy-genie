@@ -2,6 +2,8 @@
 
 Order food from any AI assistant, over MCP. Built for India AI Open, Round 2 (AI Engineer, Build).
 
+**Live:** https://twiggy-genie-gamma-orpin.vercel.app (MCP endpoint: `/mcp`, API docs: `/docs`)
+
 - **Commerce API:** accounts, restaurants, search, carts, orders and an order-status simulator
 - **MCP server** at `/mcp`: Streamable HTTP, one bearer token per user
 - **Genie web app:** in progress
@@ -28,6 +30,8 @@ API docs are at http://localhost:8000/docs. Run the tests with `pytest`.
 curl -X POST http://localhost:8000/api/eval/token -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
+
+For the live app, use `https://twiggy-genie-gamma-orpin.vercel.app` instead of `http://localhost:8000`.
 
 This creates a fresh user with that profile and returns `{"token": "..."}`. If you have an account, log in and
 call `POST /api/me/mcp-token` instead.
@@ -76,6 +80,11 @@ see whether a person really typed "yes".
 - **Open or closed** follows the dataset's `is_open` field. Opening hours are shown but not enforced.
 - **Order status** is worked out from the time since the order was placed, 10x faster than real life.
 
+## Hosting
+
+Vercel runs the app and Neon runs Postgres, both in Singapore. All tests also pass on a temporary Neon branch:
+set `TEST_DATABASE_URL` and run `pytest`.
+
 ## Feature status
 
 | Requirement | Status |
@@ -91,4 +100,4 @@ see whether a person really typed "yes".
 
 | Date | Tool | Used for |
 |---|---|---|
-| 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Studied the dataset, proposed the design, and wrote the backend, MCP server and tests |
+| 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Studied the dataset, proposed the design, wrote the backend, MCP server and tests, and deployed to Vercel and Neon |
