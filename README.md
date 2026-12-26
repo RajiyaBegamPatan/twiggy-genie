@@ -131,8 +131,9 @@ do. The AI picks the tools. Four things are decided in code instead:
 Models are tried in order: Gemini 3.5 Flash-Lite, Gemini 3.1 Flash-Lite, then Groq's gpt-oss-120b and gpt-oss-20b.
 If one is down or over its limit, the next one takes over in the same conversation.
 
-**Known limit:** the free tiers allow few requests (15 a minute for each Gemini model, and 500 a day for the main one). When many people chat at
-once, replies slow down, or Genie says it can't reach its AI model. Nothing is ordered in that case.
+**Known limit:** the free tiers allow few requests (15 a minute for each Gemini model, and 500 a day for the main one).
+When many people chat at once, replies slow down, or Genie says it can't reach its AI model. Nothing is ordered in that
+case.
 
 ## The website
 
@@ -235,3 +236,4 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Wrote the Genie agent, the website, the evals and their tests, and fixed what the evals found |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Redesigned the website and drew the food illustrations in code |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Tested the live site against the brief and fixed five problems it found: allergy words, "ha ha", vague requests, search and password guessing |
+| 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Wrote ARCHITECTURE.md and most of this README, and checked them against the code |
