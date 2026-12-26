@@ -56,9 +56,13 @@
   <main id="app" hidden>
     <section class="chat" aria-label="Chat with Genie">
       <div id="log" role="log" aria-live="polite" tabindex="-1"></div>
+      <p id="voice"><span id="voice-text" role="status"></span><button type="button" class="link" id="voice-action" hidden></button></p>
       <form id="composer">
         <label class="sr" for="message">Message to Genie</label>
         <textarea id="message" rows="1" maxlength="1000" placeholder="Tell Genie what you feel like eating…"></textarea>
+        <button type="button" id="mic" aria-label="Speak to Genie" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+        </button>
         <button class="primary" id="send" aria-label="Send">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.5 11.5 12 5l6.5 6.5"/></svg>
         </button>

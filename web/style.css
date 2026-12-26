@@ -176,8 +176,15 @@ legend { padding: 0; font-weight: 600; margin-bottom: .7rem; }
 #composer:focus-within { border-color: var(--aubergine); }
 #message { flex: 1; min-width: 0; resize: none; max-height: 9rem; border: 0; outline: 0; background: none; padding: .55rem .8rem; }
 #message::placeholder { color: var(--muted); }
-#send { flex: none; width: 2.75rem; height: 2.75rem; padding: 0; display: grid; place-items: center; border-radius: 12px; }
-#send svg { width: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+#send, #mic { flex: none; width: 2.75rem; height: 2.75rem; padding: 0; display: grid; place-items: center; border-radius: 12px; }
+#mic { border: 0; background: none; color: var(--aubergine); }
+#mic:hover:enabled { background: var(--milk); }
+#mic:disabled { opacity: .45; }
+#mic[aria-pressed=true] { background: var(--aubergine); color: var(--haldi); animation: listening 1.4s ease-in-out infinite; }
+@keyframes listening { 50% { box-shadow: 0 0 0 6px #2b133126; } }
+#voice { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: calc(100% - 3.5rem); max-width: 44rem; margin: 0 auto; padding: 0 .8rem; color: var(--muted); font-size: .9375rem; }
+#voice .link { color: var(--aubergine); flex: none; }
+#send svg, #mic svg { width: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- the cart: a plate and its bill ---------- */
 .cart { min-height: 0; color: #fff; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6a4a72 #0000; padding: .4rem 1.75rem 1.75rem; }
@@ -256,6 +263,7 @@ dialog .chips label:has(:focus-visible) { outline-color: var(--aubergine); }
   #cart-plate { width: 13rem; margin-top: .3rem; }
   .chat { border-radius: 18px 18px 0 0; }
   #log { padding: 1.4rem 1.1rem .6rem; }
+  #voice { width: calc(100% - 1.6rem); }
   #composer { width: calc(100% - 1.6rem); margin-bottom: calc(.8rem + env(safe-area-inset-bottom)); }
   .offers { grid-template-columns: minmax(0, 1fr); }
   .offer { display: grid; grid-template-columns: 5rem minmax(0, 1fr); column-gap: 1rem; }

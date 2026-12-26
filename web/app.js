@@ -1,6 +1,7 @@
 // Genie's web page. Text from the server is always added as text, never as HTML.
 
 import { canEat, safePlate, serving, setPlate } from "./plate.js";
+import { canListen, drop, finish, hush, listen, speak } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const rupees = (n) => "₹" + n.toLocaleString("en-IN");
@@ -111,6 +112,7 @@ async function enter(next) {
 }
 
 function leave() {
+  quiet();
   for (const { source } of live.values()) source.close();
   live.clear();
   $("welcome").hidden = $("open-login").hidden = false;
@@ -300,6 +302,7 @@ function onOrder(order) {
 function scrollDown() { $("log").scrollTop = $("log").scrollHeight; }
 
 function newChat() {
+  quiet();
   chatId = null;
   for (const { source } of live.values()) source.close();
   live.clear();
@@ -361,13 +364,14 @@ function addGenie() {
 
 function setBusy(value) {
   busy = value;
-  $("send").disabled = $("new-chat").disabled = value;
+  $("send").disabled = $("new-chat").disabled = $("mic").disabled = value;
   for (const b of document.querySelectorAll("#slip button, .offer")) b.disabled = value;
 }
 
-async function send(text) {
+async function send(text, spoken = false) {
   text = text.trim();
   if (!text || busy) return;
+  quiet();
   setBusy(true);
   $("log").querySelector(".examples")?.remove();
   for (const old of $("log").querySelectorAll(".replies")) old.remove();
@@ -399,6 +403,7 @@ async function send(text) {
         finished = true;
         const calls = event.tool_calls;
         answer.root.append(el("span", "cost", `${(event.ms / 1000).toFixed(1)} s, ${calls} tool ${calls === 1 ? "call" : "calls"}`));
+        if (spoken) readAloud(answer.root, event.language);
         if (event.awaiting_yes) {
           answer.root.append(el("div", "replies",
             button("primary", preview ? `Yes, order for ${rupees(preview.total)}` : "Yes, order it", () => send("Yes")),
@@ -433,18 +438,71 @@ async function* events(body) {
 }
 
 const box = $("message");
-function submit() {
+function submit(spoken = false) {
   if (busy) return;
   const text = box.value;
   box.value = "";
-  box.style.height = "";
-  send(text);
+  fitBox();
+  send(text, spoken);
 }
-$("composer").addEventListener("submit", (event) => { event.preventDefault(); submit(); });
+function fitBox() {
+  box.style.height = "";
+  if (box.value) box.style.height = box.scrollHeight + 3 + "px";
+}
+$("composer").addEventListener("submit", (event) => { event.preventDefault(); quiet(); submit(); });
 box.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); submit(); }
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); quiet(); submit(); }
 });
-box.addEventListener("input", () => { box.style.height = ""; box.style.height = box.scrollHeight + 3 + "px"; });
+box.addEventListener("input", () => { quiet(); fitBox(); });
+
+// ---------- voice ----------
+const VOICES = { "en-IN": "English", "hi-IN": "Hindi" };
+let voice = navigator.languages.some((l) => l.startsWith("hi")) ? "hi-IN" : "en-IN";
+try { voice = localStorage.getItem("voice") ?? voice; } catch { /* storage can be turned off */ }
+$("mic").hidden = !canListen();
+
+/** The line above the message box. It says what the microphone or speaker is doing. */
+function voiceLine(text = "", label = "", action = null) {
+  $("voice-text").textContent = text;
+  $("voice-action").textContent = label;
+  $("voice-action").hidden = !label;
+  $("voice-action").onclick = action;
+}
+
+/** Stop listening and speaking. */
+function quiet() {
+  drop();
+  hush();
+  $("mic").ariaPressed = "false";
+  voiceLine();
+}
+
+function startListening(draft = box.value.trim()) {
+  const show = (words) => { box.value = [draft, words].filter(Boolean).join(" "); fitBox(); };
+  const other = voice === "en-IN" ? "hi-IN" : "en-IN";
+  $("mic").ariaPressed = "true";
+  voiceLine(`Listening in ${VOICES[voice]}…`, `Speak ${VOICES[other]}`, () => {
+    voice = other;
+    try { localStorage.setItem("voice", voice); } catch { /* storage can be turned off */ }
+    show("");
+    startListening(draft);
+  });
+  listen(voice, show, ({ words, problem }) => {
+    $("mic").ariaPressed = "false";
+    voiceLine(problem);
+    if (words) submit(true);
+  });
+}
+$("mic").addEventListener("click", () => { if ($("mic").ariaPressed === "true") finish(); else startListening(); });
+
+/** Someone who speaks gets a spoken answer: Genie's words, then the dishes on the cards. */
+function readAloud(answer, language) {
+  const said = [...answer.querySelectorAll(".says")].map((p) => p.textContent);
+  const dishes = [...answer.querySelectorAll(".offer")].map((card) =>
+    ["name", "from"].map((part) => card.querySelector(`.${part}`).textContent).join(", ") + `, ${card.querySelector(".buy").firstChild.textContent}.`);
+  speak([...said, ...dishes].join("\n"), language === "hinglish" ? "hi-IN" : "en-IN",
+    () => voiceLine("Genie is speaking…", "Stop", quiet), () => voiceLine());
+}
 
 // ---------- start ----------
 $("hero-plate").classList.add("first-look");
