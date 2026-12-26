@@ -60,6 +60,16 @@ class SpokenText(Base):
     at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
 
 
+class Recording(Base):
+    """That someone spoke to Genie, to keep listening within its daily limit. The sound isn't kept."""
+
+    __tablename__ = "recordings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+
+
 class Restaurant(Base):
     __tablename__ = "restaurants"
 

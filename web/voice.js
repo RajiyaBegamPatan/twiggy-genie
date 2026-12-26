@@ -1,9 +1,13 @@
-// Voice. The browser turns speech into text. Our server reads answers aloud with an ElevenLabs voice,
-// and the browser's own voice takes over if that isn't available.
+// Voice. ElevenLabs, through our server, turns speech into text and reads answers aloud. It understands
+// English, Hindi and a mix of both. The browser's own speech features take over if that isn't available.
 // It never listens while it speaks. Otherwise it could hear Genie's own "reply yes" and order food.
 
 const Recogniser = () => window.SpeechRecognition ?? window.webkitSpeechRecognition;
-export const canListen = () => Boolean(Recogniser());
+const canRecord = () => Boolean(window.MediaRecorder && navigator.mediaDevices?.getUserMedia);
+let recording = true; // false once our server has failed to listen, until the page is reloaded
+export const canListen = () => canRecord() || Boolean(Recogniser());
+/** The browser's own listening has to be told which language to expect. */
+export const needsLanguage = () => !(recording && canRecord());
 
 const PROBLEMS = {
   "not-allowed": "The microphone is blocked. Allow it in your browser’s site settings, or type instead.",
@@ -11,14 +15,104 @@ const PROBLEMS = {
   "audio-capture": "No microphone found. You can type instead.",
   "no-speech": "I didn’t hear anything. Tap the microphone and try again.",
   network: "Your browser’s speech service isn’t reachable. You can type instead.",
+  unavailable: "Voice isn’t available right now. You can type instead.",
 };
+const LONGEST_TALK = 20000; // ms
+const WAIT_FOR_WORDS = 8000; // give up if nobody has said anything by then
+const PAUSE = 1500; // this much quiet after speaking means they have finished
 
-let ear = null;
+let ear = null; // { stop, abort } while listening
 
-/** Listen to one sentence. onEnd gets { words } or { problem }, or {} if it was dropped. */
-export function listen(language, onWords, onEnd) {
+/**
+ * Listen to one message. onWords gets what was heard so far, onThinking is called when the talking is over, and
+ * onEnd gets { words }, { problem }, or { again: true } when it has to be said again to the browser's own listening.
+ */
+export function listen(language, { onWords, onThinking, onEnd }) {
   hush();
   drop();
+  if (needsLanguage()) browserListen(language, onWords, onEnd);
+  else record(onWords, onThinking, onEnd);
+}
+
+async function record(onWords, onThinking, onEnd) {
+  const request = new AbortController();
+  let recorder = null;
+  let microphone = null;
+  let finished = false;
+  const mine = (ear = {
+    stop() { finished = true; if (recorder?.state === "recording") recorder.stop(); },
+    abort() { request.abort(); close(); },
+  });
+  const close = () => {
+    if (recorder?.state === "recording") recorder.stop();
+    microphone?.getTracks().forEach((track) => track.stop());
+  };
+  const end = (result) => { if (mine === ear) { ear = null; onEnd(result); } };
+
+  try {
+    microphone = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (error) {
+    return end({ problem: PROBLEMS[error.name === "NotFoundError" ? "audio-capture" : "not-allowed"] });
+  }
+  if (mine !== ear || finished) { close(); return end({ problem: PROBLEMS["no-speech"] }); }
+
+  const pieces = [];
+  recorder = new MediaRecorder(microphone, { audioBitsPerSecond: 32000 });
+  recorder.ondataavailable = (event) => pieces.push(event.data);
+  const stopped = new Promise((resolve) => { recorder.onstop = resolve; });
+  recorder.start();
+  const spoke = await untilQuiet(microphone, recorder, stopped);
+  close();
+  await stopped;
+  if (mine !== ear) return;
+  if (!spoke && !finished) return end({ problem: PROBLEMS["no-speech"] });
+
+  onThinking();
+  const tooSlow = setTimeout(() => request.abort(), 12000);
+  try {
+    const response = await fetch("/api/listen", {
+      method: "POST",
+      headers: { "Content-Type": recorder.mimeType },
+      body: new Blob(pieces),
+      signal: request.signal,
+    });
+    if (!response.ok) throw new Error("not heard");
+    const { text } = await response.json();
+    if (mine !== ear) return;
+    if (/[\p{L}\d]/u.test(text)) { onWords(text); end({ words: text }); }
+    else end({ problem: PROBLEMS["no-speech"] });
+  } catch {
+    if (mine !== ear) return; // cancelled
+    recording = false;
+    end(Recogniser() ? { again: true } : { problem: PROBLEMS.unavailable });
+  } finally { clearTimeout(tooSlow); }
+}
+
+/** Resolves when they have finished talking, or the recorder was stopped. True if somebody spoke. */
+async function untilQuiet(microphone, recorder, stopped) {
+  const context = new AudioContext();
+  const meter = context.createAnalyser();
+  context.createMediaStreamSource(microphone).connect(meter);
+  const wave = new Float32Array(meter.fftSize);
+  const began = performance.now();
+  let background = Infinity;
+  let lastWord = 0;
+  while (recorder.state === "recording") {
+    await Promise.race([stopped, new Promise((resolve) => setTimeout(resolve, 80))]);
+    meter.getFloatTimeDomainData(wave);
+    const loudness = Math.sqrt(wave.reduce((sum, x) => sum + x * x, 0) / wave.length);
+    const now = performance.now();
+    if (loudness > 0) background = Math.min(background, loudness);
+    if (loudness > Math.max(0.01, background * 3)) lastWord = now;
+    if (lastWord ? now - lastWord > PAUSE : now - began > WAIT_FOR_WORDS) break;
+    if (now - began > LONGEST_TALK) break;
+  }
+  context.close();
+  return lastWord > 0;
+}
+
+/** The backup: the browser's own listening, in one language. */
+function browserListen(language, onWords, onEnd) {
   const mine = (ear = new (Recogniser())());
   let words = "";
   let problem = null;

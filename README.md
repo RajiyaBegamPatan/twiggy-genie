@@ -151,12 +151,11 @@ kitchen: aubergine, turmeric, brass and the pink of a restaurant bill.
 - The live cart is the same thali. It fills up as Genie adds food.
 - Each of the 46 kinds of dish has a photo in `web/dishes`, made with OpenAI's gpt-image-2. We checked them against the
   menu data, so a dish listed without nuts isn't shown with nuts. The first screen says they are AI-made.
-- **Voice** (`web/voice.js`) listens with the browser's own speech feature. Answers are read aloud by an ElevenLabs v4 voice
-  through `POST /api/speech`, which keeps the key on the server and has a daily limit. If there is no key or no credit
-  left, the browser's own voice is used. Tap the
-  microphone and speak. A spoken message gets a spoken answer. The page never listens while Genie speaks, or it could
-  hear "reply yes" and order by itself. Browsers without speech recognition don't show the microphone. In Chrome, the
-  audio goes to Google to be turned into text.
+- **Voice** (`web/voice.js`, `app/api/speech.py`) uses ElevenLabs both ways: `scribe_v2` turns speech into text and `eleven_v4`
+  reads answers aloud. It understands English, Hindi and a mix without being told which. The page stops recording when you
+  stop talking, and a spoken message gets a spoken answer. The key stays on the server, and there are daily limits. If
+  ElevenLabs isn't available, the browser's own speech features take over. The page never listens while Genie speaks, or it
+  could hear "reply yes" and order by itself. Recordings go to ElevenLabs and aren't stored by us.
 - The typeface is Anek by Ek Type (SIL Open Font License), served by Google Fonts.
 
 ## Evals
@@ -249,7 +248,7 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | G2 Memory of past orders | Basic: Genie sees the last 3 orders, for "my usual" |
 | G3 Live order tracking in the chat | Done, over server-sent events |
 | Bonus: Hinglish | Done, and Hindi script too. Covered by our tests, but not part of the 40 sample intents |
-| Bonus: voice | Done in browsers with speech recognition, such as Chrome: speak in English or Hindi and hear the answer. Tested with a simulated microphone |
+| Bonus: voice | Done: speak in English, Hindi or both, and hear the answer. Tested with recorded speech played into the page's recorder, not yet with a person at a real microphone |
 | Bonus: group orders | Not started |
 
 ## AI usage log
@@ -261,6 +260,6 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Redesigned the website and drew the food illustrations in code |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Tested the live site against the brief and fixed five problems it found: allergy words, "ha ha", vague requests, search and password guessing |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Wrote ARCHITECTURE.md and most of this README, and checked them against the code |
-| 26 Dec 2026 | Claude Code (Claude Opus 5.6), gpt-image-2 | Replaced the drawn dishes with AI-made photos, and added the ElevenLabs voice |
+| 26 Dec 2026 | Claude Code (Claude Opus 5.6), gpt-image-2 | Replaced the drawn dishes with AI-made photos, and added ElevenLabs for speaking and listening |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Compared gpt-6-luna with Gemini on the evals and made it the main model |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Added voice, and Hinglish and Hindi support, with their tests |

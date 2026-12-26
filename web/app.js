@@ -1,7 +1,7 @@
 // Genie's web page. Text from the server is always added as text, never as HTML.
 
 import { canEat, safePlate, serving, setPlate } from "./plate.js";
-import { canListen, drop, finish, hush, listen, speak } from "./voice.js";
+import { canListen, drop, finish, hush, listen, needsLanguage, speak } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const rupees = (n) => "₹" + n.toLocaleString("en-IN");
@@ -480,20 +480,27 @@ function quiet() {
   voiceLine();
 }
 
-function startListening(draft = box.value.trim()) {
+function startListening(draft = box.value.trim(), first = "") {
   const show = (words) => { box.value = [draft, words].filter(Boolean).join(" "); fitBox(); };
   const other = voice === "en-IN" ? "hi-IN" : "en-IN";
   $("mic").ariaPressed = "true";
-  voiceLine(`Listening in ${VOICES[voice]}…`, `Speak ${VOICES[other]}`, () => {
-    voice = other;
-    try { localStorage.setItem("voice", voice); } catch { /* storage can be turned off */ }
-    show("");
-    startListening(draft);
-  });
-  listen(voice, show, ({ words, problem }) => {
-    $("mic").ariaPressed = "false";
-    voiceLine(problem);
-    if (words) submit(true);
+  if (needsLanguage()) {
+    voiceLine(`${first}Listening in ${VOICES[voice]}…`, `Speak ${VOICES[other]}`, () => {
+      voice = other;
+      try { localStorage.setItem("voice", voice); } catch { /* storage can be turned off */ }
+      show("");
+      startListening(draft);
+    });
+  } else voiceLine("Listening… Speak English, Hindi or both", "Done", finish);
+  listen(voice, {
+    onWords: show,
+    onThinking: () => { $("mic").ariaPressed = "false"; voiceLine("Working out what you said…", "Cancel", quiet); },
+    onEnd: ({ words, problem, again }) => {
+      if (again) return startListening(draft, "Sorry, please say that again. ");
+      $("mic").ariaPressed = "false";
+      voiceLine(problem);
+      if (words) submit(true);
+    },
   });
 }
 $("mic").addEventListener("click", () => { if ($("mic").ariaPressed === "true") finish(); else startListening(); });

@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     elevenlabs_voice_id: str = "ftDdhfYtmfGP0tFlBYA1"  # "Alisha", an Indian voice
     voice_characters_a_day: int = 6000  # for the whole site
     voice_characters_a_day_each: int = 2500  # for one user
+    recordings_a_day: int = 400  # for the whole site
+    recordings_a_day_each: int = 80  # for one user
 
     # Business rules
     high_value_limit: int = 2000  # rupees; above this we must ask the user again
