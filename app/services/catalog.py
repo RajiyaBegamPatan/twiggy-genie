@@ -11,7 +11,7 @@ from app.errors import TwiggyError
 from app.models import Dish, Restaurant, User
 from app.schemas import DishOut, MenuOut, RestaurantOut, SearchHit, SearchOut
 from app.services import geo
-from app.services.guardrails import check_dish, normalise_allergens, unverifiable_allergens
+from app.services.guardrails import Extra, check_dish, unverifiable_allergens
 from app.services.sanitize import clean_description
 
 DISHES_PER_RESTAURANT = 4
@@ -29,7 +29,7 @@ class SearchFilters:
     max_eta_minutes: int | None = None
     min_spice: int | None = None
     max_spice: int | None = None
-    exclude_allergens: list[str] = field(default_factory=list)
+    extra: Extra = field(default_factory=Extra)
     include_closed: bool = False
     sort_by: str = "rating"
     limit: int = 8
@@ -106,7 +106,6 @@ def _open_cuisines(session: Session, city: str) -> list[str]:
 def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
     # Asking for a price in this message beats the default budget saved in the profile.
     max_price = f.max_price if f.max_price is not None else user.budget
-    extra_allergens = normalise_allergens(f.exclude_allergens)
 
     # 1. Filters the database can do.
     stmt = (
@@ -144,7 +143,7 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
             travel[r.id] = travel_for(user, r)[1]
         if f.max_eta_minutes is not None and dish.prep_minutes + travel[r.id] > f.max_eta_minutes:
             continue
-        block = check_dish(user, dish, extra_allergens)
+        block = check_dish(user, dish, f.extra)
         if block:
             hidden["allergen" if block.code == "ALLERGEN_BLOCKED" else "diet"] += 1
             continue
@@ -189,9 +188,9 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
             "query": f.query,
             "city": user.city,
             "cuisine": f.cuisine,
-            "diet": user.diet,
+            "diet": f.extra.diet or user.diet,
             "veg_only": f.veg_only,
-            "avoiding_allergens": sorted(set(user.allergens) | set(extra_allergens)),
+            "avoiding_allergens": sorted(set(user.allergens) | set(f.extra.allergens)),
             "max_price": max_price,
             "min_rating": f.min_rating,
             "max_eta_minutes": f.max_eta_minutes,

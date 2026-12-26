@@ -12,6 +12,13 @@ from app.models import Dish, Restaurant, User
 DIETS = ("veg", "jain", "eggetarian", "nonveg")
 KNOWN_ALLERGENS = ("dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut")
 
+ALLOWED_TYPES = {
+    "veg": {"veg"},
+    "jain": {"veg"},
+    "eggetarian": {"veg", "egg"},
+    "nonveg": {"veg", "egg", "nonveg"},
+}
+
 DIET_ALIASES = {
     "vegetarian": "veg",
     "non-veg": "nonveg",
@@ -63,28 +70,35 @@ class Block:
     reason: str
 
 
-def check_dish(user: User, dish: Dish, extra_allergens: list[str] | None = None) -> Block | None:
+@dataclass(frozen=True)
+class Extra:
+    """Restrictions mentioned in the conversation, on top of the saved profile.
+
+    They can only make the rules stricter. Nothing said in a chat can relax the profile.
+    """
+
+    allergens: tuple[str, ...] = ()
+    diet: str | None = None
+
+
+def check_dish(user: User, dish: Dish, extra: Extra | None = None) -> Block | None:
     """Return why this user can't have this dish, or None if it's fine."""
-    avoid = set(user.allergens) | set(extra_allergens or [])
+    extra = extra or Extra()
+    avoid = set(user.allergens) | set(extra.allergens)
     clash = sorted(avoid & set(dish.allergens))
     if clash:
         return Block("ALLERGEN_BLOCKED", f"{dish.name} contains {', '.join(clash)}, which this user avoids.")
 
-    allowed_types = {
-        "veg": {"veg"},
-        "jain": {"veg"},
-        "eggetarian": {"veg", "egg"},
-        "nonveg": {"veg", "egg", "nonveg"},
-    }[user.diet]
-    if dish.veg_type not in allowed_types:
-        return Block("DIET_BLOCKED", f"{dish.name} is {dish.veg_type}, but this user's diet is {user.diet}.")
-    if user.diet == "jain" and not dish.jain_friendly:
-        return Block("DIET_BLOCKED", f"{dish.name} is not Jain-friendly.")
+    for diet in filter(None, (user.diet, extra.diet)):
+        if dish.veg_type not in ALLOWED_TYPES[diet]:
+            return Block("DIET_BLOCKED", f"{dish.name} is {dish.veg_type}, but this user's diet is {diet}.")
+        if diet == "jain" and not dish.jain_friendly:
+            return Block("DIET_BLOCKED", f"{dish.name} is not Jain-friendly.")
     return None
 
 
-def require_dish_allowed(user: User, dish: Dish) -> None:
-    block = check_dish(user, dish)
+def require_dish_allowed(user: User, dish: Dish, extra: Extra | None = None) -> None:
+    block = check_dish(user, dish, extra)
     if block:
         raise TwiggyError(block.code, block.reason + " It was not added. Suggest a safe alternative.", 422)
 

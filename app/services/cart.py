@@ -8,6 +8,7 @@ from app.models import Cart, CartItem, Dish, User
 from app.schemas import CartLine, CartOut
 from app.services.catalog import travel_for
 from app.services.guardrails import (
+    Extra,
     require_dish_allowed,
     require_restaurant_can_deliver,
     second_yes_reasons,
@@ -69,7 +70,12 @@ def view_cart(session: Session, user: User) -> CartOut:
 
 
 def add_to_cart(
-    session: Session, user: User, dish_id: str, quantity: int = 1, replace_cart: bool = False
+    session: Session,
+    user: User,
+    dish_id: str,
+    quantity: int = 1,
+    replace_cart: bool = False,
+    extra: Extra | None = None,
 ) -> CartOut:
     dish = session.scalar(
         select(Dish).where(Dish.id == dish_id.strip().upper()).options(joinedload(Dish.restaurant))
@@ -81,7 +87,7 @@ def add_to_cart(
 
     # Every check runs before the cart changes, so a refusal leaves it untouched.
     require_restaurant_can_deliver(user, dish.restaurant)
-    require_dish_allowed(user, dish)
+    require_dish_allowed(user, dish, extra)
 
     cart = load_cart(session, user, lock=True)
     if cart.items and cart.items[0].dish.restaurant_id != dish.restaurant_id:

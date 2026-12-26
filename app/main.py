@@ -1,16 +1,20 @@
 """Puts the pieces together: REST API, MCP server and error handling."""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.routing import Route
 
-from app.api import auth, commerce
+from app.api import auth, chat, commerce
 from app.config import get_settings
 from app.errors import TwiggyError
 from app.mcp_server import McpEndpoint, build_mcp_server
 from app.seed import seed
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 def create_app() -> FastAPI:
@@ -36,9 +40,13 @@ def create_app() -> FastAPI:
 
     app.include_router(auth.router)
     app.include_router(commerce.router)
+    app.include_router(chat.router)
+    app.state.mcp = mcp_endpoint  # Genie talks to our MCP server through this
     # Both spellings, because a redirect would make some clients drop the token.
     app.router.routes.append(Route("/mcp", endpoint=mcp_endpoint))
     app.router.routes.append(Route("/mcp/", endpoint=mcp_endpoint))
+    # The website. Last, so it only gets paths that nothing above has claimed.
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True))
     return app
 
 

@@ -13,6 +13,14 @@ class Settings(BaseSettings):
     simulator_speed: float = 10.0
     vercel: bool = False  # Vercel sets VERCEL=1 for us
 
+    # Genie's AI models, tried in this order as "provider:model"
+    gemini_api_key: str = ""
+    groq_api_key: str = ""
+    genie_models: str = (
+        "gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,"
+        "groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b"
+    )
+
     # Business rules
     high_value_limit: int = 2000  # rupees; above this we must ask the user again
     confirmation_minutes: int = 10  # how long a confirmation id stays valid

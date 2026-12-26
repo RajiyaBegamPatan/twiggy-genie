@@ -13,7 +13,7 @@ from app.services import users
 router = APIRouter(prefix="/api")
 
 
-def _set_cookie(response: Response, token: str) -> None:
+def set_cookie(response: Response, token: str) -> None:
     settings = get_settings()
     response.set_cookie(
         SESSION_COOKIE,
@@ -28,14 +28,14 @@ def _set_cookie(response: Response, token: str) -> None:
 @router.post("/auth/signup", status_code=201)
 def signup(data: SignupIn, response: Response, session: SessionDep) -> ProfileOut:
     user = users.sign_up(session, data)
-    _set_cookie(response, create_token(session, user, "web"))
+    set_cookie(response, create_token(session, user, "web"))
     return users.profile_out(user)
 
 
 @router.post("/auth/login")
 def login(data: LoginIn, response: Response, session: SessionDep) -> ProfileOut:
     user = users.log_in(session, data.email, data.password)
-    _set_cookie(response, create_token(session, user, "web"))
+    set_cookie(response, create_token(session, user, "web"))
     return users.profile_out(user)
 
 

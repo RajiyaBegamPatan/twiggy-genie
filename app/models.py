@@ -131,6 +131,17 @@ class Order(Base):
     items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan", order_by="OrderItem.id")
 
 
+class ChatSession(Base):
+    """One conversation with Genie. Kept on the server so a browser can't fake its history."""
+
+    __tablename__ = "chat_sessions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    state: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
 class OrderItem(Base):
     """Name and price are copied, so old orders don't change if the menu does."""
 

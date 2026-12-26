@@ -20,6 +20,7 @@ from app.schemas import CartLine, OrderOut, PreviewOut, StageOut
 from app.services import simulator
 from app.services.cart import cart_out, cart_times, cart_total, load_cart
 from app.services.guardrails import (
+    Extra,
     require_dish_allowed,
     require_restaurant_can_deliver,
     second_yes_reasons,
@@ -32,17 +33,17 @@ def cart_fingerprint(user: User, cart: Cart) -> str:
     return hashlib.sha256(json.dumps([items, user.address, user.city]).encode()).hexdigest()
 
 
-def _check_cart(user: User, cart: Cart) -> None:
+def _check_cart(user: User, cart: Cart, extra: Extra | None = None) -> None:
     if not cart.items:
         raise TwiggyError("CART_EMPTY", "The cart is empty. Add a dish first.", 409)
     require_restaurant_can_deliver(user, cart.items[0].dish.restaurant)
     for item in cart.items:  # the profile may have changed since the dish was added
-        require_dish_allowed(user, item.dish)
+        require_dish_allowed(user, item.dish, extra)
 
 
-def preview_order(session: Session, user: User) -> PreviewOut:
+def preview_order(session: Session, user: User, extra: Extra | None = None) -> PreviewOut:
     cart = load_cart(session, user)
-    _check_cart(user, cart)
+    _check_cart(user, cart, extra)
     total = cart_total(cart)
     reasons = second_yes_reasons(user, total)
     preview = OrderPreview(

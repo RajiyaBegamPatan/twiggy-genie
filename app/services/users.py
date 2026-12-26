@@ -45,12 +45,21 @@ def sign_up(session: Session, data: SignupIn) -> User:
 
 
 def create_eval_user(session: Session, profile: ProfileIn) -> User:
-    """A fresh user for automated tests. It has no password, so nobody can log in as it."""
+    """A fresh user for automated tests."""
+    return _create_without_password(session, profile, "eval", "Eval User")
+
+
+def create_guest(session: Session, profile: ProfileIn) -> User:
+    return _create_without_password(session, profile, "guest", "Guest")
+
+
+def _create_without_password(session: Session, profile: ProfileIn, kind: str, name: str) -> User:
+    """No password means nobody can log in as this user. Only the token works."""
     user = User(
-        email=f"eval-{secrets.token_hex(8)}@eval.invalid",
+        email=f"{kind}-{secrets.token_hex(8)}@{kind}.invalid",
         password_hash=None,
-        name="Eval User",
-        address=f"Test address, city centre, {profile.city}",
+        name=name,
+        address=f"City centre, {profile.city}",
     )
     _apply_profile(user, profile)
     return _create(session, user)

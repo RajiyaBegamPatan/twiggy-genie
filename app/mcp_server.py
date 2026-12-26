@@ -22,9 +22,10 @@ from starlette.types import Receive, Scope, Send
 from app.db import session_scope
 from app.errors import TwiggyError
 from app.models import User
-from app.schemas import CartOut, MenuOut, OrderOut, PreviewOut, SearchOut, SortBy
+from app.schemas import CartOut, Diet, MenuOut, OrderOut, PreviewOut, SearchOut, SortBy
 from app.security import bearer_token, user_for_token
 from app.services import cart, catalog, orders
+from app.services.guardrails import Extra, normalise_allergens
 
 INSTRUCTIONS = """\
 Twiggy delivers food in Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune.
@@ -45,6 +46,18 @@ WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world
 IMPORTANT = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
 DishId = Annotated[str, Field(description="Dish id from search or menu results, for example D0001")]
+ExtraAllergens = Annotated[
+    list[str] | None,
+    Field(description="Extra allergens the user mentioned now. Saved ones always apply."),
+]
+ExtraDiet = Annotated[
+    Diet | None,
+    Field(description="A stricter diet the user mentioned now. The saved diet always applies."),
+]
+
+
+def _extra(allergens: list[str] | None, diet: str | None) -> Extra:
+    return Extra(allergens=tuple(normalise_allergens(allergens or [])), diet=diet)
 
 
 @contextmanager
@@ -80,10 +93,8 @@ def build_mcp_server() -> MCPServer:
         max_eta_minutes: Annotated[int | None, Field(gt=0, description="Must arrive within this")] = None,
         min_spice: Annotated[int | None, Field(ge=0, le=5, description="For 'spicy' use 3")] = None,
         max_spice: Annotated[int | None, Field(ge=0, le=5, description="For 'mild' use 1")] = None,
-        exclude_allergens: Annotated[
-            list[str] | None,
-            Field(description="Extra allergens the user mentioned now. Saved ones always apply."),
-        ] = None,
+        exclude_allergens: ExtraAllergens = None,
+        diet: ExtraDiet = None,
         include_closed: Annotated[bool, Field(description="Also list closed restaurants")] = False,
         sort_by: Annotated[SortBy, Field(description="What to put first")] = "rating",
         limit: Annotated[int, Field(ge=1, le=20)] = 8,
@@ -98,7 +109,7 @@ def build_mcp_server() -> MCPServer:
             max_eta_minutes=max_eta_minutes,
             min_spice=min_spice,
             max_spice=max_spice,
-            exclude_allergens=exclude_allergens or [],
+            extra=_extra(exclude_allergens, diet),
             include_closed=include_closed,
             sort_by=sort_by,
             limit=limit,
@@ -123,10 +134,13 @@ def build_mcp_server() -> MCPServer:
         replace_cart: Annotated[
             bool, Field(description="Empty a cart from another restaurant first. Ask the user before using.")
         ] = False,
+        exclude_allergens: ExtraAllergens = None,
+        diet: ExtraDiet = None,
     ) -> CartOut:
         """Add a dish to the cart. Refuses dishes that break the user's diet or contain their allergens."""
         with _user_session(ctx) as (session, user):
-            return cart.add_to_cart(session, user, dish_id, quantity, replace_cart)
+            extra = _extra(exclude_allergens, diet)
+            return cart.add_to_cart(session, user, dish_id, quantity, replace_cart, extra)
 
     @mcp.tool(annotations=WRITE)
     def update_cart_item(
@@ -145,10 +159,12 @@ def build_mcp_server() -> MCPServer:
             return cart.view_cart(session, user)
 
     @mcp.tool(annotations=WRITE)
-    def preview_order(ctx: Context) -> PreviewOut:
+    def preview_order(
+        ctx: Context, exclude_allergens: ExtraAllergens = None, diet: ExtraDiet = None
+    ) -> PreviewOut:
         """Get the final total and a confirmation_id. Show the preview and wait for the user's yes."""
         with _user_session(ctx) as (session, user):
-            return orders.preview_order(session, user)
+            return orders.preview_order(session, user, _extra(exclude_allergens, diet))
 
     @mcp.tool(annotations=IMPORTANT)
     def place_order(
