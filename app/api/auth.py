@@ -25,6 +25,13 @@ def set_cookie(response: Response, token: str) -> None:
     )
 
 
+def _ip(request: Request) -> str:
+    """The visitor's address. Behind Vercel the connection comes from Vercel, which puts the real one here."""
+    if get_settings().vercel and (forwarded := request.headers.get("x-forwarded-for")):
+        return forwarded.split(",")[0].strip()[:64]
+    return request.client.host if request.client else "unknown"
+
+
 @router.post("/auth/signup", status_code=201)
 def signup(data: SignupIn, response: Response, session: SessionDep) -> ProfileOut:
     user = users.sign_up(session, data)
@@ -33,8 +40,8 @@ def signup(data: SignupIn, response: Response, session: SessionDep) -> ProfileOu
 
 
 @router.post("/auth/login")
-def login(data: LoginIn, response: Response, session: SessionDep) -> ProfileOut:
-    user = users.log_in(session, data.email, data.password)
+def login(data: LoginIn, request: Request, response: Response, session: SessionDep) -> ProfileOut:
+    user = users.log_in(session, data.email, data.password, _ip(request))
     set_cookie(response, create_token(session, user, "web"))
     return users.profile_out(user)
 

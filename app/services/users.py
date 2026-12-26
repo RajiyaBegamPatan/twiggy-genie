@@ -1,13 +1,15 @@
 """Creating users and changing profiles."""
 
 import secrets
+from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.db import utcnow
 from app.errors import TwiggyError
-from app.models import Cart, User
+from app.models import Cart, LoginFailure, User
 from app.schemas import ProfileIn, ProfileOut, ProfileUpdate, SignupIn
 from app.security import DUMMY_HASH, hash_password, verify_password
 from app.services.geo import CITY_CENTRES
@@ -65,11 +67,31 @@ def _create_without_password(session: Session, profile: ProfileIn, kind: str, na
     return _create(session, user)
 
 
-def log_in(session: Session, email: str, password: str) -> User:
-    user = session.scalar(select(User).where(User.email == email.strip().lower()))
+LOGIN_WAIT = timedelta(minutes=15)
+TRIES_PER_ACCOUNT = 5  # from one address, so a stranger can't lock the real owner out
+TRIES_PER_IP = 30  # across all accounts
+
+
+def _too_many_failures(session: Session, email: str, ip: str) -> bool:
+    recent = select(func.count()).where(LoginFailure.ip == ip, LoginFailure.at > utcnow() - LOGIN_WAIT)
+    return (
+        session.scalar(recent.where(LoginFailure.email == email)) >= TRIES_PER_ACCOUNT
+        or session.scalar(recent) >= TRIES_PER_IP
+    )
+
+
+def log_in(session: Session, email: str, password: str, ip: str) -> User:
+    email = email.strip().lower()
+    if _too_many_failures(session, email, ip):
+        raise TwiggyError("TOO_MANY_TRIES", "Too many wrong tries. Wait 15 minutes, then try again.", 429)
+    user = session.scalar(select(User).where(User.email == email))
     stored = user.password_hash if user and user.password_hash else DUMMY_HASH
     if not verify_password(password, stored) or not user:
+        session.execute(delete(LoginFailure).where(LoginFailure.at < utcnow() - LOGIN_WAIT))
+        session.add(LoginFailure(email=email, ip=ip))
+        session.commit()  # keep this even though we raise an error next
         raise TwiggyError("BAD_LOGIN", "Wrong email or password.", 401)
+    session.execute(delete(LoginFailure).where(LoginFailure.email == email, LoginFailure.ip == ip))
     return user
 
 

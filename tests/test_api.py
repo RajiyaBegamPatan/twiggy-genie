@@ -157,3 +157,54 @@ def test_safe_count_goes_down_with_more_restrictions(client):
     everything = count(diet="nonveg")
     assert everything["safe"] == everything["total"] > 0
     assert everything["safe"] > count(diet="veg")["safe"] > count(diet="veg", allergens=["dairy"])["safe"] > 0
+
+
+@pytest.mark.parametrize("query", ["butter chicken and jeera rice", "2 butter chicken jeera rice"])
+def test_two_dishes_are_found_at_one_restaurant(new_user, query):
+    results = new_user().call("search_restaurants", query=query)["results"]
+    assert results
+    for r in results:
+        first, second = (d["name"] for d in r["dishes"][:2])
+        assert first.startswith("Butter Chicken") and second.startswith("Jeera Rice")
+
+
+def test_a_missing_second_dish_is_reported(new_user):
+    found = new_user().call("search_restaurants", query="butter chicken and pizza")
+    assert found["results"] and any("Nothing matched: pizza" in n for n in found["notes"])
+
+
+@pytest.mark.parametrize(
+    ("typed", "dish"),
+    [
+        ("chiken biriyani", "Chicken Biryani"),
+        ("panner biryani", "Paneer Biryani"),
+        ("veg manchuria", "Manchurian"),
+    ],
+)
+def test_misspelled_dishes_are_found(new_user, typed, dish):
+    found = [
+        d["name"]
+        for city in ("Mumbai", "Hyderabad", "Chennai", "Delhi")
+        for r in new_user(city=city).call("search_restaurants", query=typed)["results"]
+        for d in r["dishes"]
+    ]
+    assert found and all(dish in name for name in found)
+
+
+def test_a_restaurant_called_biryani_is_not_a_biryani(new_user):
+    results = new_user(city="Delhi").call("search_restaurants", query="chicken biryani")["results"]
+    assert all("Biryani" in d["name"] for r in results for d in r["dishes"])
+
+
+def test_wrong_passwords_are_slowed_down(client):
+    signup(client, "guess@example.com")
+    client.cookies.clear()
+
+    def log_in(email, password):
+        return client.post("/api/auth/login", json={"email": email, "password": password}).status_code
+
+    assert [log_in("guess@example.com", "wrong") for _ in range(6)] == [401] * 5 + [429]
+    assert log_in("guess@example.com", "correct horse") == 429  # even the right one has to wait
+    signup(client, "other@example.com")
+    assert log_in("other@example.com", "correct horse") == 200  # other people aren't affected
+    client.cookies.clear()
