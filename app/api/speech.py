@@ -5,11 +5,13 @@ uses its own voice instead, so a spoken answer never depends on this.
 """
 
 import logging
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Literal
 
 import httpx2
-from fastapi import APIRouter, Response
+from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -22,8 +24,8 @@ from app.models import SpokenText
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
-URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice}"
-MODEL = "eleven_v4_turbo"  # eleven_flash_v2_5 is quicker, but it garbled prices in Hinglish
+URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice}/stream"
+MODEL = "eleven_v4"  # their quickest one, eleven_flash_v2_5, garbled prices in Hinglish
 TIMEOUT = 8
 
 
@@ -49,21 +51,36 @@ def _reserve(user_id: int, characters: int) -> None:
 
 
 @router.post("/speech")
-def speech(data: SpeechIn, user: UserDep) -> Response:
+def speech(data: SpeechIn, user: UserDep) -> StreamingResponse:
     settings = get_settings()
     if not settings.elevenlabs_api_key:
         raise TwiggyError("VOICE_UNAVAILABLE", "The voice isn't set up.", 503)
     _reserve(user.id, len(data.text))
+    client = httpx2.Client(timeout=TIMEOUT)
     try:
-        answer = httpx2.post(
+        request = client.build_request(
+            "POST",
             URL.format(voice=settings.elevenlabs_voice_id),
             params={"output_format": "mp3_44100_64"},
             headers={"xi-api-key": settings.elevenlabs_api_key},
             json={"text": data.text, "model_id": MODEL, "language_code": data.language},
-            timeout=TIMEOUT,
         )
+        answer = client.send(request, stream=True)
         answer.raise_for_status()
     except httpx2.HTTPError as error:
+        client.close()
         log.warning("ElevenLabs failed: %s", getattr(error, "response", None) or type(error).__name__)
         raise TwiggyError("VOICE_UNAVAILABLE", "The voice isn't available right now.", 503) from None
-    return Response(answer.content, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+    def sound() -> Iterator[bytes]:
+        try:
+            yield from answer.iter_bytes()
+        except httpx2.HTTPError as error:
+            log.warning("ElevenLabs stopped halfway: %s", type(error).__name__)
+        finally:
+            answer.close()
+            client.close()
+
+    # Passed on piece by piece, so Genie starts speaking while the rest is still being made.
+    headers = {"Cache-Control": "no-store, no-transform"}
+    return StreamingResponse(sound(), media_type="audio/mpeg", headers=headers)

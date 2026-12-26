@@ -50,6 +50,7 @@ export function drop() {
 
 let speech = 0;
 let player = null;
+let asking = null;
 const LONGEST = 600; // the most our server reads in one go
 
 /** Say numbers and prices the way people do. */
@@ -65,14 +66,16 @@ export async function speak(text, language, onStart, onEnd) {
   const words = sayable(text).trim();
   try {
     if (words.length > LONGEST) throw new Error("too long");
+    const request = (asking = new AbortController());
+    const tooSlow = setTimeout(() => request.abort(), 9000);
     const response = await fetch("/api/speech", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: words, language: language.slice(0, 2) }),
-      signal: AbortSignal.timeout(9000),
-    });
+      signal: request.signal,
+    }).finally(() => clearTimeout(tooSlow));
     if (!response.ok) throw new Error("no voice");
-    const sound = URL.createObjectURL(await response.blob());
+    const sound = await soundFrom(response);
     if (mine !== speech) return URL.revokeObjectURL(sound);
     player = new Audio(sound);
     player.onended = player.onerror = () => { URL.revokeObjectURL(sound); if (mine === speech) onEnd(); };
@@ -81,6 +84,24 @@ export async function speak(text, language, onStart, onEnd) {
   } catch {
     if (mine === speech) browserSpeak(words, language, mine, onStart, onEnd);
   }
+}
+
+/** An address the page can play from. Where the browser allows it, playing starts before all of it has arrived. */
+async function soundFrom(response) {
+  const type = "audio/mpeg";
+  if (!window.MediaSource?.isTypeSupported(type)) return URL.createObjectURL(await response.blob());
+  const source = new MediaSource();
+  source.onsourceopen = async () => {
+    const buffer = source.addSourceBuffer(type);
+    try {
+      for (let reader = response.body.getReader(), piece; !(piece = await reader.read()).done;) {
+        buffer.appendBuffer(piece.value);
+        await new Promise((resolve) => { buffer.onupdateend = resolve; });
+      }
+    } catch { /* cut off, or stopped: play what has arrived */ }
+    if (source.readyState === "open") source.endOfStream();
+  };
+  return URL.createObjectURL(source);
 }
 
 /** The backup voice. Sentence by sentence, because Chrome cuts off long ones. */
@@ -103,6 +124,7 @@ function browserSpeak(text, language, mine, onStart, onEnd) {
 
 export function hush() {
   speech++;
+  asking?.abort();
   player?.pause();
   player = null;
   window.speechSynthesis?.cancel();

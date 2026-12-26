@@ -151,7 +151,7 @@ kitchen: aubergine, turmeric, brass and the pink of a restaurant bill.
 - The live cart is the same thali. It fills up as Genie adds food.
 - Each of the 46 kinds of dish has a photo in `web/dishes`, made with OpenAI's gpt-image-2. We checked them against the
   menu data, so a dish listed without nuts isn't shown with nuts. The first screen says they are AI-made.
-- **Voice** (`web/voice.js`) listens with the browser's own speech feature. Answers are read aloud by an ElevenLabs voice
+- **Voice** (`web/voice.js`) listens with the browser's own speech feature. Answers are read aloud by an ElevenLabs v4 voice
   through `POST /api/speech`, which keeps the key on the server and has a daily limit. If there is no key or no credit
   left, the browser's own voice is used. Tap the
   microphone and speak. A spoken message gets a spoken answer. The page never listens while Genie speaks, or it could

@@ -1,5 +1,7 @@
 """The spoken answers. ElevenLabs itself is replaced by a stand-in."""
 
+import json
+
 import httpx2
 import pytest
 
@@ -16,11 +18,13 @@ def voice(client, monkeypatch):
         chosen = Settings(_env_file=None, **{"elevenlabs_api_key": "secret-key"} | settings)
         monkeypatch.setattr(speech, "get_settings", lambda: chosen)
 
-        def post(url, **request):
-            sent.append(request)
-            return httpx2.Response(status, content=b"mp3", request=httpx2.Request("POST", url))
+        def answer(request):
+            sent.append(json.loads(request.content))
+            return httpx2.Response(status, content=b"mp3")
 
-        monkeypatch.setattr(speech.httpx2, "post", post)
+        real = httpx2.Client
+        fake = lambda **kw: real(transport=httpx2.MockTransport(answer), **kw)  # noqa: E731
+        monkeypatch.setattr(speech.httpx2, "Client", fake)
         profile = {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500}
         token = client.post("/api/eval/token", json=profile).json()["token"]
 
@@ -38,7 +42,7 @@ def test_reads_text_in_hindi_without_showing_the_key(voice):
     answer = say("Order kar doon?", "hi")
     assert answer.status_code == 200 and answer.content == b"mp3"
     assert answer.headers["content-type"] == "audio/mpeg"
-    assert sent[0]["json"]["language_code"] == "hi"
+    assert sent[0]["language_code"] == "hi"
     assert "secret-key" not in str(answer.headers) + answer.text
 
 
