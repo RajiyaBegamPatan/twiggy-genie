@@ -1,6 +1,6 @@
-"""Talks to the AI models. Gemini first, Groq if Gemini fails.
+"""Talks to the AI models. OpenAI first, then Gemini, then Groq.
 
-Both offer the same "OpenAI-compatible" API, so one small client works for both.
+All three offer the same "chat completions" API, so one small client works for all of them.
 """
 
 import asyncio
@@ -16,9 +16,12 @@ from app.config import get_settings
 log = logging.getLogger(__name__)
 
 URLS = {
+    "openai": "https://api.openai.com/v1/chat/completions",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     "groq": "https://api.groq.com/openai/v1/chat/completions",
 }
+# OpenAI accepts tools on this API only with its extra "reasoning" step turned off.
+EXTRA = {"openai": {"reasoning_effort": "none"}}
 MAX_WAIT = 12  # longest pause, in seconds, when every model says "too many requests"
 
 
@@ -43,7 +46,11 @@ class Reply:
 def configured_models() -> list[tuple[str, str, str]]:
     """(provider, model, key) for each model that has a key."""
     settings = get_settings()
-    keys = {"gemini": settings.gemini_api_key, "groq": settings.groq_api_key}
+    keys = {
+        "openai": settings.openai_api_key,
+        "gemini": settings.gemini_api_key,
+        "groq": settings.groq_api_key,
+    }
     pairs = [entry.strip().split(":", 1) for entry in settings.genie_models.split(",") if entry.strip()]
     return [(provider, model, keys[provider]) for provider, model in pairs if keys.get(provider)]
 
@@ -95,6 +102,7 @@ class Llm:
             "temperature": 0.2,
             "stream": True,
             "stream_options": {"include_usage": True},
+            **EXTRA.get(provider, {}),
         }
         reply = Reply(message={"role": "assistant", "content": ""}, model=f"{provider}:{model}")
         calls: dict[int, dict] = {}

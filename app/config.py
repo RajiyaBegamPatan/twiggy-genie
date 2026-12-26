@@ -14,10 +14,11 @@ class Settings(BaseSettings):
     vercel: bool = False  # Vercel sets VERCEL=1 for us
 
     # Genie's AI models, tried in this order as "provider:model"
+    openai_api_key: str = ""
     gemini_api_key: str = ""
     groq_api_key: str = ""
     genie_models: str = (
-        "gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,"
+        "openai:gpt-6-luna,gemini:gemini-3.5-flash-lite,gemini:gemini-3.1-flash-lite,"
         "groq:openai/gpt-oss-120b,groq:openai/gpt-oss-20b"
     )
 
