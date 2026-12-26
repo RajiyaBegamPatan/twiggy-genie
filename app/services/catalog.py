@@ -3,6 +3,7 @@
 import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from difflib import get_close_matches
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, contains_eager
@@ -12,11 +13,11 @@ from app.models import Dish, Restaurant, User
 from app.schemas import DishOut, MenuOut, RestaurantOut, SafeCountOut, SearchHit, SearchOut
 from app.services import geo
 from app.services.guardrails import (
-    AVOID_PHRASE,
     Extra,
     check_dish,
     mentioned_allergens,
-    unverifiable_allergens,
+    unknown_allergen_notes,
+    without_avoid_phrases,
 )
 from app.services.sanitize import clean_description
 
@@ -25,9 +26,17 @@ DISHES_PER_RESTAURANT = 4
 FILLER_WORDS = {
     "a", "an", "and", "any", "best", "breakfast", "dinner", "dish", "dishe", "food", "for", "from",
     "good", "in", "item", "lunch", "me", "meal", "of", "option", "order", "please", "some", "something",
-    "the", "with",
+    "the", "with", "one", "two", "three", "four", "five", "plate", "both", "nice", "great", "tasty",
+    "delicious", "light",
     # These become filters in _read_query:
     "jain", "mild", "spicy", "vegan", "vegetarian",
+}  # fmt: skip
+# Between two dishes: "butter chicken and jeera rice", "dosa + vada"
+SEPARATOR = re.compile(r"[,&+]|\b(?:and|aur|plus|with)\b")
+# Other names and spellings that can't be guessed from the letters
+OTHER_WORDS = {
+    "idly": "idli", "dosai": "dosa", "panir": "paneer", "panner": "paneer", "briyani": "biryani",
+    "sweet": "dessert", "meetha": "dessert", "mithai": "dessert",
 }  # fmt: skip
 
 
@@ -107,7 +116,7 @@ def _read_query(f: SearchFilters) -> SearchFilters:
         allergens |= {"dairy", "egg"}
     return replace(
         f,
-        query=AVOID_PHRASE.sub(" ", f.query),
+        query=without_avoid_phrases(f.query),
         veg_only=f.veg_only or bool(words & {"vegetarian", "vegan"}),
         min_spice=3 if "spicy" in words and f.min_spice is None else f.min_spice,
         max_spice=1 if "mild" in words and f.max_spice is None else f.max_spice,
@@ -115,19 +124,85 @@ def _read_query(f: SearchFilters) -> SearchFilters:
     )
 
 
-def _text_match(query: str, dishes: list[Dish]) -> list[Dish]:
-    """Dishes that contain every word of the query.
+def _food_words(text: str) -> list[str]:
+    return [w for w in _words(text) if w not in FILLER_WORDS]
 
-    Dish names win. Only if no dish name matches do we also look at restaurant names and
-    cuisines. Otherwise "paneer biryani" would find a paneer salad at "Biryani Hub".
+
+def _named(wanted: list[str], dishes: list[Dish]) -> list[Dish]:
+    """Dishes with every one of these words in their name."""
+    return [d for d in dishes if wanted and set(wanted) <= set(_words(d.name))]
+
+
+def _split_dishes(query: str, dishes: list[Dish]) -> list[list[str]]:
+    """'2 butter chicken and jeera rice' -> [['butter', 'chicken'], ['jeera', 'rice']]"""
+    chunks = [[w for w in _food_words(c) if not w.isdigit()] for c in SEPARATOR.split(query.lower())]
+    chunks = [c for c in chunks if c]
+    if len(chunks) != 1:
+        return chunks
+    # No "and" between them. Accept a split only if each part is a real dish with two or more words,
+    # so "chicken biryani" never turns into chicken plus some other biryani.
+    words = chunks[0]
+    for cut in range(2, len(words) - 1):
+        if _named(words[:cut], dishes):
+            rest = (
+                [words[cut:]] if _named(words[cut:], dishes) else _split_dishes(" ".join(words[cut:]), dishes)
+            )
+            if len(rest) > 1 or _named(rest[0], dishes):
+                return [words[:cut], *rest]
+    return chunks
+
+
+def _place_match(wanted: set[str], dish: Dish, dish_words: set[str]) -> bool:
+    """True if the restaurant's name or cuisine explains the words the dish's name doesn't.
+
+    A word that names a dish must match the dish itself. Otherwise "chicken biryani" would find
+    a chicken roll at a biryani restaurant.
     """
-    wanted = {w for w in _words(query) if w not in FILLER_WORDS}
-    by_name = [d for d in dishes if wanted <= set(_words(d.name))]
-    if by_name:
-        return by_name
-    return [
-        d for d in dishes if wanted <= set(_words(f"{d.name} {d.restaurant.name} {d.restaurant.cuisine}"))
-    ]
+    name = {w for w in _words(dish.restaurant.name) if not w.isdigit()}
+    place = set(_words(dish.restaurant.cuisine)) - dish_words
+    if name <= wanted:  # they named the restaurant, like "Dosa Junction 97"
+        place |= set(_words(dish.restaurant.name))
+    return wanted <= place | set(_words(dish.name))
+
+
+def _text_match(query: str, dishes: list[Dish], dish_words: set[str]) -> tuple[list[list[Dish]], list[str]]:
+    """Dishes for each thing asked for, and the things we couldn't find.
+
+    Dish names win. Only if no dish name matches do we also look at restaurants and cuisines.
+    """
+    wanted = _food_words(query)
+    if not wanted:
+        return [dishes], []
+    if by_name := _named(wanted, dishes):
+        return [by_name], []
+
+    asked = _split_dishes(query, dishes)
+    found = [_named(words, dishes) for words in asked]
+    if len(asked) > 1 and all(found):
+        return found, []
+    by_place = [d for d in dishes if _place_match(set(wanted), d, dish_words)]
+    if by_place or len(asked) == 1:
+        return [by_place], []
+    missing = [" ".join(words) for words, match in zip(asked, found, strict=True) if not match]
+    return [match for match in found if match] or [[]], missing
+
+
+def _fix_spelling(session: Session, query: str, dish_words: set[str]) -> str:
+    """'chiken biriyani' -> 'chicken biryani'. Words we know are never changed."""
+    known = set(dish_words)
+    for row in session.execute(select(Restaurant.name, Restaurant.cuisine)):
+        known |= {w for text in row for w in _words(text)}
+
+    def fix(match: re.Match) -> str:
+        word = _words(match.group())[0]
+        if word in OTHER_WORDS:
+            return OTHER_WORDS[word]
+        if word in known or word in FILLER_WORDS or len(word) < 4:
+            return match.group()
+        close = get_close_matches(word, known, n=1, cutoff=0.8)
+        return close[0] if close else match.group()
+
+    return re.sub(r"[a-z]+", fix, query.lower())
 
 
 def _open_cuisines(session: Session, city: str) -> list[str]:
@@ -170,9 +245,13 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
     hidden: Counter[str] = Counter()
     by_restaurant: dict[str, list[Dish]] = {}
     dishes = list(session.scalars(stmt))
+    asked, missing = [dishes], []
     if f.query:
-        dishes = _text_match(f.query, dishes)
-    for dish in dishes:
+        dish_words = {w for name in session.scalars(select(Dish.name).distinct()) for w in _words(name)}
+        asked, missing = _text_match(f.query, dishes, dish_words)
+        if not any(asked) or missing:
+            asked, missing = _text_match(_fix_spelling(session, f.query, dish_words), dishes, dish_words)
+    for dish in {d.id: d for group in asked for d in group}.values():
         r = dish.restaurant
         if r.id not in travel:
             travel[r.id] = travel_for(user, r)[1]
@@ -183,6 +262,16 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
             hidden["allergen" if block.code == "ALLERGEN_BLOCKED" else "diet"] += 1
             continue
         by_restaurant.setdefault(r.id, []).append(dish)
+
+    # Several dishes: a cart holds one restaurant, so prefer places that have them all.
+    asked_ids = [{d.id for d in group} for group in asked]
+
+    def dishes_covered(dishes: list[Dish]) -> int:
+        return sum(any(d.id in ids for d in dishes) for ids in asked_ids)
+
+    most = max(map(dishes_covered, by_restaurant.values()), default=0)
+    if len(asked) > 1:
+        by_restaurant = {rid: ds for rid, ds in by_restaurant.items() if dishes_covered(ds) == most}
 
     # 3. Sort dishes inside each restaurant, then the restaurants by their best dish.
     def dish_key(dish: Dish):
@@ -201,19 +290,30 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
     results = []
     for dishes in groups[: f.limit]:
         r = dishes[0].restaurant
+        if len(asked) > 1:  # show the best of each dish first
+            best = [next((d for d in dishes if d.id in ids), None) for ids in asked_ids]
+            dishes = list(dict.fromkeys([*filter(None, best), *dishes]))
         shown = [dish_out(user, d, travel[r.id]) for d in dishes[:DISHES_PER_RESTAURANT]]
         results.append(SearchHit(**restaurant_out(user, r).model_dump(), dishes=shown))
 
     notes = []
     if f.max_price is None and user.budget:
         notes.append(f"Used the user's default budget of ₹{user.budget} as the maximum dish price.")
+    if missing:
+        notes.append(f"Nothing matched: {', '.join(missing)}. Tell the user.")
+    if results and len(asked) > 1:
+        notes.append(
+            f"Each restaurant listed has all {len(asked)} dishes asked for. Add each one."
+            if most == len(asked)
+            else f"No open restaurant has all {len(asked)} dishes with these filters. These have {most}. "
+            "Tell the user."
+        )
     if not results:
         notes.append(
             "Nothing safe matched. Tell the user, and offer a change. "
             f"Cuisines open in {user.city}: {', '.join(_open_cuisines(session, user.city))}."
         )
-    if unknown := unverifiable_allergens(user):
-        notes.append(f"Our menu data has no information about: {', '.join(unknown)}. Tell the user.")
+    notes += unknown_allergen_notes(user, f.extra)
 
     return SearchOut(
         results=results,

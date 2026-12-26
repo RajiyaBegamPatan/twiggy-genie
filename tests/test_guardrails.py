@@ -63,6 +63,30 @@ def test_everyday_allergen_words_are_understood(new_user, word):
         new_user(allergens=[word]).call("add_to_cart", dish_id=find_dish(allergen="peanut")["id"])
 
 
+@pytest.mark.parametrize(
+    ("word", "allergen"),
+    [("groundnuts", "peanut"), ("moongphali", "peanut"), ("penuts", "peanut"), ("Cashews", "tree_nut"),
+     ("kaju", "tree_nut"), ("tree-nuts", "tree_nut"), ("Dairy products", "dairy"), ("paneer", "dairy"),
+     ("Eggs", "egg"), ("maida", "gluten"), ("shrimps", "shellfish"), ("seafood", "shellfish"),
+     ("soy sauce", "soy")],
+)  # fmt: skip
+def test_every_common_word_blocks_the_allergen(new_user, word, allergen):
+    dish = find_dish(city="Delhi", allergen=allergen)["id"]
+    with pytest.raises(ToolFailed, match="ALLERGEN_BLOCKED"):  # saved in the profile
+        new_user(allergens=[word], city="Delhi").call("add_to_cart", dish_id=dish)
+    with pytest.raises(ToolFailed, match="ALLERGEN_BLOCKED"):  # or mentioned by the assistant
+        new_user(city="Delhi").call("add_to_cart", dish_id=dish, exclude_allergens=[word])
+
+
+def test_allergens_missing_from_the_data_are_checked_by_name(new_user):
+    fish = next(
+        d for d in DISHES if d["name"].startswith("Fish") and RESTAURANTS[d["restaurant_id"]]["is_open"]
+    )
+    user = new_user(allergens=["fish"], city=RESTAURANTS[fish["restaurant_id"]]["city"])
+    with pytest.raises(ToolFailed, match="ALLERGEN_BLOCKED"):
+        user.call("add_to_cart", dish_id=fish["id"])
+
+
 @pytest.mark.parametrize("diet", ["veg", "jain", "eggetarian", "nonveg"])
 @pytest.mark.parametrize("city", ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"])
 def test_search_only_returns_safe_open_dishes(new_user, diet, city):

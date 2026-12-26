@@ -12,7 +12,7 @@ from app.services.guardrails import (
     require_dish_allowed,
     require_restaurant_can_deliver,
     second_yes_reasons,
-    unverifiable_allergens,
+    unknown_allergen_notes,
 )
 
 MAX_PER_DISH = 50
@@ -43,9 +43,7 @@ def cart_out(user: User, cart: Cart) -> CartOut:
         return CartOut(notes=["The cart is empty."])
     restaurant = cart.items[0].dish.restaurant
     total = cart_total(cart)
-    notes = second_yes_reasons(user, total)
-    if unknown := unverifiable_allergens(user):
-        notes.append(f"Our menu data has no information about: {', '.join(unknown)}.")
+    notes = second_yes_reasons(user, total) + unknown_allergen_notes(user)
     return CartOut(
         restaurant_id=restaurant.id,
         restaurant_name=restaurant.name,

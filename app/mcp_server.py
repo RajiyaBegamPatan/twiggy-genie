@@ -78,7 +78,11 @@ def build_mcp_server() -> MCPServer:
     def search_restaurants(
         ctx: Context,
         query: Annotated[
-            str | None, Field(description="Dish, restaurant or cuisine words, for example 'paneer biryani'")
+            str | None,
+            Field(
+                description="Dish, restaurant or cuisine words, for example 'paneer biryani'. "
+                "Join several dishes: 'butter chicken and jeera rice'"
+            ),
         ] = None,
         cuisine: Annotated[
             str | None,

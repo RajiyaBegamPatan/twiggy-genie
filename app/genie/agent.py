@@ -3,10 +3,12 @@
 Genie is an ordinary MCP client. It uses the user's own token, so it can do exactly what that
 user can do and nothing more.
 
-Two decisions are made here in code, not by the AI:
+Three decisions are made here in code, not by the AI:
 1. The AI is never given the place_order tool. Only _place_order() below calls it, and only when
    the user's very next message after a preview is a clear yes.
 2. Allergens and diets mentioned in the chat are added to every search, add and preview.
+3. If a message doesn't say what food they want ("I'm hungry"), we ask one question. Only once:
+   if the answer is vague too, the AI picks something.
 """
 
 import json
@@ -45,6 +47,7 @@ class Chat:
     diet: str | None = None
     # The preview the user was just shown: {"confirmation_id", "reasons", "second_yes"}
     pending: dict | None = None
+    asked: bool = False  # our last message was the "what are you in the mood for" question
 
     def history(self) -> list[dict]:
         older, recent = self.turns[:-FULL_TURNS], self.turns[-FULL_TURNS:]
@@ -78,6 +81,8 @@ class Genie:
         # A preview can only be confirmed by the very next message. Otherwise a "yes" meant for
         # some later question could place an order.
         pending, self.chat.pending = self.chat.pending, None
+        asked, self.chat.asked = self.chat.asked, False
+        question = None if pending or asked else understand.vague_question(text)
 
         http = httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=self.mcp_app),
@@ -89,6 +94,9 @@ class Genie:
             try:
                 if pending and understand.is_clear_yes(text):
                     await self._place_order(pending)
+                elif question:
+                    self.chat.asked = True
+                    await self._say(question)
                 else:
                     await self._think()
             except LlmUnavailable as exc:
@@ -101,8 +109,9 @@ class Genie:
         )
 
     def _note_restrictions(self, text: str) -> None:
-        self.chat.allergens = sorted({*self.chat.allergens, *mentioned_allergens(text)})
-        self.chat.diet = understand.mentioned_diet(text) or self.chat.diet
+        vegan = {"dairy", "egg"} if understand.is_vegan(text) else set()
+        self.chat.allergens = sorted({*self.chat.allergens, *mentioned_allergens(text), *vegan})
+        self.chat.diet = understand.stricter_diet(self.chat.diet, understand.mentioned_diet(text))
 
     async def _say(self, text: str) -> None:
         """A message written by our code, not by the AI."""

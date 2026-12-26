@@ -6,7 +6,7 @@ import pytest
 
 from app.genie import agent
 from app.genie.llm import LlmUnavailable, Reply
-from app.genie.understand import is_clear_yes, mentioned_diet
+from app.genie.understand import is_clear_yes, mentioned_diet, vague_question
 from app.services.guardrails import mentioned_allergens
 from tests.test_guardrails import find_dish
 
@@ -24,7 +24,7 @@ def test_clear_yes(text):
     "text",
     ["no", "yes but make it two", "not yet", "don't order it", "yes?", "is it spicy", "ok 2 of them", "",
      "cancel the order", "place an order for pizza", "yes and add a dosa", "please order", "👍",
-     "do not do it"],
+     "do not do it", "ha ha", "haha", "ha", "done", "ok thanks"],
 )  # fmt: skip
 def test_not_a_clear_yes(text):
     assert not is_clear_yes(text)
@@ -40,6 +40,18 @@ def test_not_a_clear_yes(text):
         ("no tree nuts and no shellfish", ["shellfish", "tree_nut"]),
         ("egg fried rice please", []),
         ("prawn curry with no onion", []),
+        ("I'm allergic to groundnuts", ["peanut"]),
+        ("allergic to cashews and almonds", ["tree_nut"]),
+        ("I can\u2019t have dairy", ["dairy"]),
+        ("I am lactose intolerant", ["dairy"]),
+        ("can't eat anything with paneer or eggs", ["dairy", "egg"]),
+        ("peanut allergy", ["peanut"]),
+        ("mujhe peanuts se allergy hai", ["peanut"]),
+        ("bina dairy ke kuch", ["dairy"]),
+        ("my allergy is cashew", ["tree_nut"]),
+        ("no seafood", ["fish", "shellfish"]),
+        ("no paneer today", []),
+        ("fish fry and butter chicken", []),
     ],
 )
 def test_allergens_are_read_from_the_message(text, allergens):
@@ -48,10 +60,35 @@ def test_allergens_are_read_from_the_message(text, allergens):
 
 @pytest.mark.parametrize(
     ("text", "diet"),
-    [("I am vegetarian", "veg"), ("i'm jain", "jain"), ("we're a veg family", "veg"), ("a veg pizza", None)],
+    [
+        ("I am vegetarian", "veg"),
+        ("i'm jain", "jain"),
+        ("we're a veg family", "veg"),
+        ("a veg pizza", None),
+        ("I'm vegan", "veg"),
+        ("I don't eat meat", "veg"),
+        ("pure veg only", "veg"),
+    ],
 )
 def test_diet_is_read_from_the_message(text, diet):
     assert mentioned_diet(text) == diet
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["I'm hungry", "get me something nice", "something nice", "order something good for me", "order dinner",
+     "kuch accha khana chahiye"],
+)  # fmt: skip
+def test_vague_requests_get_a_question(text):
+    assert vague_question(text).count("?") == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["hi", "something spicy", "make it two", "get my usual", "a light dinner", "surprise me", "a dosa"],
+)
+def test_other_requests_go_to_the_ai(text):
+    assert vague_question(text) is None
 
 
 class ScriptedAi:
@@ -233,3 +270,34 @@ def test_suggested_dishes_are_sent_as_cards(genie):
 def test_no_cards_for_dishes_that_did_not_come_from_a_search(genie):
     events = genie()("hi", "Try the Moon Dosa from Nowhere, ₹10")
     assert "suggestions" not in [e["type"] for e in events]
+
+
+def test_genie_asks_once_and_then_acts(genie):
+    say = genie()
+    assert text_of(say("I'm hungry", "AI answer")).endswith("?") and not ScriptedAi.seen
+    assert text_of(say("something nice", "Here you go.")) == "Here you go."
+
+
+def test_a_laugh_after_the_preview_does_not_order(genie):
+    say = genie()
+    say("mysore dosa", ADD, PREVIEW)
+    say("ha ha", "Shall I order it?")
+    assert say.orders() == []
+
+
+def test_groundnut_allergy_in_the_chat_blocks_peanuts(genie):
+    say = genie(city="Delhi")
+    peanut_dish = find_dish(city="Delhi", allergen="peanut")["id"]
+    events = say(
+        "I'm allergic to groundnuts, order lemon rice", ("add_to_cart", {"dish_id": peanut_dish}), "No."
+    )
+    assert "refused" in [e.get("state") for e in events] and say.cart()["items"] == []
+
+
+def test_the_chat_never_loosens_an_earlier_diet(genie):
+    say = genie()
+    say("I'm jain", "Noted.")
+    say("I'm vegetarian", "Noted.")
+    not_jain = find_dish(veg_type="veg", jain_friendly=False)["id"]
+    say("add it", ("add_to_cart", {"dish_id": not_jain}), "Sorry.")
+    assert say.cart()["items"] == []
