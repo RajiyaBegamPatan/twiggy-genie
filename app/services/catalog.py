@@ -28,6 +28,8 @@ FILLER_WORDS = {
     "a", "an", "and", "any", "best", "breakfast", "dinner", "dish", "dishe", "food", "for", "from",
     "good", "in", "item", "lunch", "me", "meal", "of", "option", "order", "please", "some", "something",
     "the", "with", "one", "two", "three", "four", "five", "plate", "both", "nice", "great", "tasty",
+    "popular", "recommended", "recommend", "recommendation", "famous", "favourite", "favorite",
+    "top", "trending",
     "delicious", "light",
     # These become filters in _read_query:
     "jain", "mild", "spicy", "vegan", "vegetarian",

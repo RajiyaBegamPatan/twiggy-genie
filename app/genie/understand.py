@@ -99,6 +99,20 @@ def is_vague(text: str) -> bool:
     return words <= _VAGUE and bool(words & _WANTS_FOOD)
 
 
+_CHANGE_ONLY = re.compile(
+    r"(?:(?:please|can you|just|ok|okay|and) )*"
+    r"(?:(?:make|change|double|remove|swap|cancel|increase|reduce) (?:it|that|this|them|these|those)"
+    r"(?: to| for| of)?"
+    r"|(?:isko|ise|usko|use|inko) (?:hatao|hata do|badal do|badlo|\w+ (?:kar do|kardo|karo)))"
+    r"(?: \w+)?(?: (?:please|now|instead))?"
+)
+
+
+def is_change_only(text: str) -> bool:
+    """'make it two', 'isko do kar do': it changes something, but doesn't say what."""
+    return bool(_CHANGE_ONLY.fullmatch(" ".join(_words(text))))
+
+
 _HINGLISH_WORDS = set(
     """
     kuch kuchh khana khaana khane chahiye mujhe mujhko humein hume bhook bhookh hai hain hoon haan haanji

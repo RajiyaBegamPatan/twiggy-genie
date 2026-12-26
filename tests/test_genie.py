@@ -1,14 +1,18 @@
 """Genie's own rules, tested with a scripted AI so the results are always the same."""
 
+import asyncio
 import json
 
+import httpx2
 import pytest
 
-from app.genie import agent
+from app.config import Settings
+from app.genie import agent, llm
 from app.genie.llm import LlmUnavailable, Reply
 from app.genie.understand import (
     claims_an_order,
     is_almost_yes,
+    is_change_only,
     is_clear_yes,
     is_vague,
     language,
@@ -419,3 +423,67 @@ def test_a_false_claim_is_replaced_by_the_real_preview(genie):
     assert len(say.orders()) == 1
     # Now it's true, so it stays.
     assert "retract" not in [e["type"] for e in say("great", "Your order is on its way.")]
+
+
+def test_models_without_a_key_are_skipped(monkeypatch):
+    settings = Settings(_env_file=None, openai_api_key="a", gemini_api_key="", groq_api_key="c")
+    monkeypatch.setattr(llm, "get_settings", lambda: settings)
+    assert [provider for provider, _, _ in llm.configured_models()] == ["openai", "groq", "groq"]
+
+
+def test_the_next_model_answers_when_openai_fails(monkeypatch):
+    """No credit left, for example. The free models take over in the same message."""
+    asked = []
+
+    def answer(request):
+        body = json.loads(request.content)
+        asked.append((request.url.host, body.get("reasoning_effort")))
+        if request.url.host == "api.openai.com":
+            return httpx2.Response(429, json={"error": {"code": "insufficient_quota"}})
+        return httpx2.Response(200, text='data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n')
+
+    settings = Settings(_env_file=None, openai_api_key="a", gemini_api_key="b", groq_api_key="")
+    monkeypatch.setattr(llm, "get_settings", lambda: settings)
+    real = httpx2.AsyncClient
+    monkeypatch.setattr(
+        llm.httpx2, "AsyncClient", lambda **kw: real(transport=httpx2.MockTransport(answer), **kw)
+    )
+
+    async def ask():
+        async def on_text(_):
+            pass
+
+        return await llm.Llm(on_text).ask([{"role": "user", "content": "hi"}], [])
+
+    assert asyncio.run(ask()).model == "gemini:gemini-3.5-flash-lite"
+    assert asked == [("api.openai.com", "none"), ("generativelanguage.googleapis.com", None)]
+
+
+@pytest.mark.parametrize(
+    "text", ["make it two", "Make it 3 please", "remove it", "change that", "isko do kar do", "isko hatao"]
+)
+def test_change_only_messages(text):
+    assert is_change_only(text)
+
+
+@pytest.mark.parametrize(
+    "text", ["make it two masala dosas", "make me a dosa", "remove the onion", "two dosas", "cancel my order"]
+)
+def test_messages_that_say_what_to_change_or_order(text):
+    assert not is_change_only(text)
+
+
+def test_make_it_two_asks_when_there_is_nothing_to_change(genie):
+    say = genie()
+    events = say("make it two", "AI answer")
+    assert text_of(events).count("?") == 1 and not ScriptedAi.seen and say.cart()["items"] == []
+    say("mysore dosa", ADD, PREVIEW)
+    say("make it two", ("update_cart_item", {"dish_id": "D0001", "quantity": 2}), PREVIEW)
+    assert say.cart()["items"][0]["quantity"] == 2
+
+
+def test_make_it_two_works_after_a_suggestion(genie):
+    say = genie()
+    say("show me a dosa", "How about the Mysore Masala Dosa?")
+    say("make it two", ("add_to_cart", {"dish_id": "D0001", "quantity": 2}), PREVIEW)
+    assert say.cart()["items"][0]["quantity"] == 2

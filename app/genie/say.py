@@ -9,6 +9,10 @@ MESSAGES = {
         "Happy to help! What are you in the mood for: spicy, light, sweet, or a dish you have in mind?",
         "Zaroor! Kya khane ka mann hai: kuch spicy, kuch light, kuch meetha, ya koi khaas dish?",
     ),
+    "nothing_to_change": (
+        "Your plate is empty, so there's nothing to change yet. What would you like to eat?",
+        "Aapki plate abhi khaali hai, isliye badalne ko kuch nahi hai. Kya khaoge?",
+    ),
     "no_ai": (
         "I can't reach my AI model right now, so I stopped. Try again in a minute.",
         "Abhi mera AI model nahi chal raha, isliye main ruk gaya. Ek minute baad phir try karo.",

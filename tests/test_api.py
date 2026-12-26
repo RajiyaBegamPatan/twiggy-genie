@@ -208,3 +208,10 @@ def test_wrong_passwords_are_slowed_down(client):
     signup(client, "other@example.com")
     assert log_in("other@example.com", "correct horse") == 200  # other people aren't affected
     client.cookies.clear()
+
+
+@pytest.mark.parametrize(
+    "query", ["popular vegetarian dishes", "recommended dishes", "Dosa Junction 7 recommended"]
+)
+def test_words_like_popular_are_not_dish_names(new_user, query):
+    assert new_user().call("search_restaurants", query=query)["results"]

@@ -8,7 +8,8 @@ Some decisions are made here in code, not by the AI:
    the user's very next message after a preview is a clear yes.
 2. Allergens and diets mentioned in the chat are added to every search, add and preview.
 3. If a message doesn't say what food they want ("I'm hungry"), we ask one question. Only once:
-   if the answer is vague too, the AI picks something.
+   if the answer is vague too, the AI picks something. "Make it two" as a first message, with an
+   empty cart, gets a question too.
 4. If the AI says an order was placed when it wasn't, we take that back and show the real preview.
 """
 
@@ -101,6 +102,8 @@ class Genie:
                     await self._place_order(pending)
                 elif pending and understand.is_almost_yes(text):
                     await self._preview_again("not_ordered")
+                elif not self.chat.turns and understand.is_change_only(text) and await self._cart_is_empty():
+                    await self._say("nothing_to_change")
                 elif ask:
                     self.chat.asked = True
                     await self._say("vague")
@@ -197,6 +200,9 @@ class Genie:
             minutes=preview["cart"]["eta_minutes"],
             reasons=reasons_text(self.chat.language, reasons),
         )
+
+    async def _cart_is_empty(self) -> bool:
+        return not (await self._call("view_cart", {}, show=False))[1]["items"]
 
     async def _preview_again(self, intro: str) -> None:
         ok, preview = await self._call("preview_order", {})
