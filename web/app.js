@@ -107,7 +107,7 @@ async function enter(next) {
   showProfile(next);
   const cart = await api("GET", "/api/cart");
   const show = () => {
-    $("welcome").hidden = $("open-login").hidden = true;
+    $("welcome").hidden = true;
     $("app").hidden = $("nav").hidden = false;
     newChat();
     renderBill(cart);
@@ -125,7 +125,7 @@ function leave() {
   quiet();
   for (const { source } of live.values()) source.close();
   live.clear();
-  $("welcome").hidden = $("open-login").hidden = $("account").hidden = false;
+  $("welcome").hidden = $("account").hidden = false;
   $("app").hidden = $("nav").hidden = true;
   showSafe();
 }
@@ -176,7 +176,7 @@ function openAccount(mode) {
   $("account-title").textContent = signup ? "Sign up" : "Log in";
   $("account-submit").textContent = signup ? "Create account" : "Log in";
   $("account-switch").textContent = signup ? "I already have an account" : "I’m new here. Sign up";
-  $("account-note").textContent = !signup ? "" : guest ? "Your cart, orders and chat stay with you."
+  $("account-note").textContent = !signup ? (guest ? "You’ll see your account’s own cart, not this guest one." : "") : guest ? "Your cart, orders and chat stay with you."
     : "Your diet, city and budget from the first screen are saved too.";
   for (const label of document.querySelectorAll("[data-signup]")) {
     label.hidden = !signup;
