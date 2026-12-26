@@ -6,7 +6,7 @@ import pytest
 
 from app.genie import agent
 from app.genie.llm import LlmUnavailable, Reply
-from app.genie.understand import is_clear_yes, mentioned_diet, vague_question
+from app.genie.understand import is_clear_yes, is_vague, language, mentioned_diet
 from app.services.guardrails import mentioned_allergens
 from tests.test_guardrails import find_dish
 
@@ -14,7 +14,8 @@ from tests.test_guardrails import find_dish
 @pytest.mark.parametrize(
     "text",
     ["yes", "Yes!", "yes please", "ok", "go ahead", "yes, place the order", "confirm", "haan ji",
-     "sure, do it", "place it", "haan kar do"],
+     "sure, do it", "place it", "haan kar do", "haan bhai order kar do", "kar do", "bilkul", "theek hai",
+     "haan ji mangwa do", "yes do it", "हाँ", "हां कर दो", "जी हाँ", "ठीक है", "हाँ ऑर्डर कर दो", "यस"],
 )  # fmt: skip
 def test_clear_yes(text):
     assert is_clear_yes(text)
@@ -24,7 +25,10 @@ def test_clear_yes(text):
     "text",
     ["no", "yes but make it two", "not yet", "don't order it", "yes?", "is it spicy", "ok 2 of them", "",
      "cancel the order", "place an order for pizza", "yes and add a dosa", "please order", "👍",
-     "do not do it", "ha ha", "haha", "ha", "done", "ok thanks"],
+     "do not do it", "ha ha", "haha", "ha", "done", "ok thanks",
+     "haan do", "haan do kar do", "theek hai do", "nahi", "ji nahi", "mat karo", "rehne do", "cancel kar do",
+     "haan lekin teekha kam", "accha", "नहीं", "हाँ दो", "हाँ लेकिन कम तीखा", "yes लेकिन दो", "yes ఒకటి",
+     "मत करो", "रहने दो"],
 )  # fmt: skip
 def test_not_a_clear_yes(text):
     assert not is_clear_yes(text)
@@ -51,6 +55,18 @@ def test_not_a_clear_yes(text):
         ("my allergy is cashew", ["tree_nut"]),
         ("no seafood", ["fish", "shellfish"]),
         ("no paneer today", []),
+        ("anda nahi khati", ["egg"]),
+        ("doodh wali cheez nahi chahiye", ["dairy"]),
+        ("dairy se problem hai", ["dairy"]),
+        ("mujhe kaju aur badam se allergy hai", ["tree_nut"]),
+        ("dosa mein peanuts na ho", ["peanut"]),
+        ("मुझे मूंगफली से एलर्जी है", ["peanut"]),
+        ("मूँगफली मत डालना", ["peanut"]),
+        ("बिना दूध के कुछ", ["dairy"]),
+        ("अंडा नहीं खाता", ["egg"]),
+        ("काजू और झींगा से एलर्जी", ["shellfish", "tree_nut"]),
+        ("मसाला डोसा चाहिए", []),
+        ("paneer wali dish chahiye", []),
         ("fish fry and butter chicken", []),
     ],
 )
@@ -68,6 +84,15 @@ def test_allergens_are_read_from_the_message(text, allergens):
         ("I'm vegan", "veg"),
         ("I don't eat meat", "veg"),
         ("pure veg only", "veg"),
+        ("main shakahari hoon", "veg"),
+        ("hum jain hain", "jain"),
+        ("non veg nahi khata", "veg"),
+        ("sirf veg khati hoon", "veg"),
+        ("मैं शाकाहारी हूँ", "veg"),
+        ("हम जैन हैं", "jain"),
+        ("main non veg khata hoon", None),
+        ("non veg hoon", None),
+        ("veg biryani chahiye", None),
     ],
 )
 def test_diet_is_read_from_the_message(text, diet):
@@ -77,18 +102,19 @@ def test_diet_is_read_from_the_message(text, diet):
 @pytest.mark.parametrize(
     "text",
     ["I'm hungry", "get me something nice", "something nice", "order something good for me", "order dinner",
-     "kuch accha khana chahiye"],
+     "kuch accha khana chahiye", "bhook lagi hai", "kya khau aaj", "मुझे भूख लगी है", "कुछ अच्छा खाना है"],
 )  # fmt: skip
 def test_vague_requests_get_a_question(text):
-    assert vague_question(text).count("?") == 1
+    assert is_vague(text)
 
 
 @pytest.mark.parametrize(
     "text",
-    ["hi", "something spicy", "make it two", "get my usual", "a light dinner", "surprise me", "a dosa"],
-)
+    ["hi", "something spicy", "make it two", "get my usual", "a light dinner", "surprise me", "a dosa",
+     "kuch teekha", "कुछ तीखा"],
+)  # fmt: skip
 def test_other_requests_go_to_the_ai(text):
-    assert vague_question(text) is None
+    assert not is_vague(text)
 
 
 class ScriptedAi:
@@ -300,4 +326,45 @@ def test_the_chat_never_loosens_an_earlier_diet(genie):
     say("I'm vegetarian", "Noted.")
     not_jain = find_dish(veg_type="veg", jain_friendly=False)["id"]
     say("add it", ("add_to_cart", {"dish_id": not_jain}), "Sorry.")
+    assert say.cart()["items"] == []
+
+
+def test_language_follows_the_person():
+    assert language("kuch teekha chahiye") == "hinglish"
+    assert language("कुछ तीखा") == "hinglish"
+    assert language("I want something spicy", "hinglish") == "en"
+    # Short answers and the page's own buttons keep the language we were using.
+    for text in (
+        "yes",
+        "masala dosa",
+        "Preview my order",
+        "Order the Masala Dosa from Sweet Corner 85, ₹272",
+    ):
+        assert language(text, "hinglish") == "hinglish" and language(text) == "en"
+
+
+def test_a_whole_order_in_hinglish(genie):
+    say = genie()
+    preview = text_of(say("mysore dosa mangwao", ADD, PREVIEW))
+    assert "Order kar doon?" in preview and "₹343" in preview
+    done = say("haan do", "Do chahiye?")  # could mean "yes, two", so it isn't a yes
+    assert say.orders() == [] and done[-1]["language"] == "hinglish"
+    say("preview dikhao", PREVIEW)
+    assert "order ho gaya" in text_of(say("हाँ कर दो"))
+    assert len(say.orders()) == 1
+
+
+def test_the_second_yes_in_hinglish_names_the_real_limit(genie):
+    say = genie(budget=300)
+    assert "₹343, aapke ₹300 ke budget se zyada hai" in text_of(say("mysore dosa chahiye", ADD, PREVIEW))
+    assert "Phir bhi order karna hai?" in text_of(say("haan"))
+    assert say.orders() == []
+    say("haan")
+    assert len(say.orders()) == 1
+
+
+def test_an_allergy_in_hindi_script_blocks_the_dish(genie):
+    say = genie(city="Delhi")
+    peanut_dish = find_dish(city="Delhi", allergen="peanut")["id"]
+    say("मुझे मूंगफली से एलर्जी है, लेमन राइस मंगवा दो", ("add_to_cart", {"dish_id": peanut_dish}), "Nahi.")
     assert say.cart()["items"] == []

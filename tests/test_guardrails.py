@@ -68,7 +68,7 @@ def test_everyday_allergen_words_are_understood(new_user, word):
     [("groundnuts", "peanut"), ("moongphali", "peanut"), ("penuts", "peanut"), ("Cashews", "tree_nut"),
      ("kaju", "tree_nut"), ("tree-nuts", "tree_nut"), ("Dairy products", "dairy"), ("paneer", "dairy"),
      ("Eggs", "egg"), ("maida", "gluten"), ("shrimps", "shellfish"), ("seafood", "shellfish"),
-     ("soy sauce", "soy")],
+     ("soy sauce", "soy"), ("मूंगफली", "peanut"), ("काजू", "tree_nut"), ("अंडे", "egg")],
 )  # fmt: skip
 def test_every_common_word_blocks_the_allergen(new_user, word, allergen):
     dish = find_dish(city="Delhi", allergen=allergen)["id"]

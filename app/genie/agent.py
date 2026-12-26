@@ -24,6 +24,7 @@ from mcp.client.streamable_http import streamable_http_client
 from app.genie import understand
 from app.genie.llm import Llm, LlmUnavailable
 from app.genie.prompt import system_prompt
+from app.genie.say import ENGLISH, reasons_text, say
 from app.genie.trace import for_ai, plain, refusal_summary, suggested, summarise
 from app.schemas import CartOut, OrderOut, ProfileOut
 from app.services.guardrails import mentioned_allergens
@@ -48,6 +49,7 @@ class Chat:
     # The preview the user was just shown: {"confirmation_id", "reasons", "second_yes"}
     pending: dict | None = None
     asked: bool = False  # our last message was the "what are you in the mood for" question
+    language: str = ENGLISH
 
     def history(self) -> list[dict]:
         older, recent = self.turns[:-FULL_TURNS], self.turns[-FULL_TURNS:]
@@ -78,11 +80,12 @@ class Genie:
         started = time.monotonic()
         self.turn = [{"role": "user", "content": text}]
         self._note_restrictions(text)
+        self.chat.language = understand.language(text, self.chat.language)
         # A preview can only be confirmed by the very next message. Otherwise a "yes" meant for
         # some later question could place an order.
         pending, self.chat.pending = self.chat.pending, None
         asked, self.chat.asked = self.chat.asked, False
-        question = None if pending or asked else understand.vague_question(text)
+        ask = understand.is_vague(text) and not pending and not asked
 
         http = httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=self.mcp_app),
@@ -94,18 +97,24 @@ class Genie:
             try:
                 if pending and understand.is_clear_yes(text):
                     await self._place_order(pending)
-                elif question:
+                elif ask:
                     self.chat.asked = True
-                    await self._say(question)
+                    await self._say("vague")
                 else:
                     await self._think()
             except LlmUnavailable as exc:
                 log.warning("Genie could not answer: %s", exc)
-                await self._say("I can't reach my AI model right now, so I stopped. Try again in a minute.")
+                await self._say("no_ai")
         self.chat.turns = [*self.chat.turns, self.turn][-MAX_TURNS:]
         elapsed = round((time.monotonic() - started) * 1000)
         await self.emit(
-            {"type": "done", **self.stats, "awaiting_yes": self.chat.pending is not None, "ms": elapsed}
+            {
+                "type": "done",
+                **self.stats,
+                "awaiting_yes": self.chat.pending is not None,
+                "language": self.chat.language,
+                "ms": elapsed,
+            }
         )
 
     def _note_restrictions(self, text: str) -> None:
@@ -113,15 +122,16 @@ class Genie:
         self.chat.allergens = sorted({*self.chat.allergens, *mentioned_allergens(text), *vegan})
         self.chat.diet = understand.stricter_diet(self.chat.diet, understand.mentioned_diet(text))
 
-    async def _say(self, text: str) -> None:
+    async def _say(self, key: str, intro: str = "", **values) -> None:
         """A message written by our code, not by the AI."""
+        text = intro + say(self.chat.language, key, **values)
         self.turn.append({"role": "assistant", "content": text})
         await self.emit({"type": "text", "text": text})
 
     # ---------- the AI loop ----------
     async def _think(self) -> None:
         cart = CartOut.model_validate((await self._call("view_cart", {}, show=False))[1])
-        system = system_prompt(self.profile, cart, self.recent_orders, self.chat.allergens, self.chat.diet)
+        system = system_prompt(self.profile, cart, self.recent_orders, self.chat)
         messages = [{"role": "system", "content": system}, *self.chat.history(), *self.turn]
         tools = [_as_function(t) for t in (await self.mcp.list_tools()).tools if t.name != "place_order"]
         allowed = {t["function"]["name"] for t in tools}
@@ -161,7 +171,7 @@ class Genie:
             if preview:  # the last thing it did was a preview, so now it's the user's turn
                 await self._ask_for_yes(preview)
                 return
-        await self._say("That took too many steps, so I stopped. Could you ask for it in a simpler way?")
+        await self._say("too_long")
 
     # ---------- preview and order ----------
     async def _ask_for_yes(self, preview: dict, intro: str = "") -> None:
@@ -172,13 +182,15 @@ class Genie:
             "second_yes": False,
         }
         items = ", ".join(f"{i['quantity']} x {i['name']}" for i in preview["cart"]["items"])
-        text = (
-            f"{intro}{items} from {preview['cart']['restaurant_name']}. ₹{preview['total']}, "
-            f"arriving in about {preview['cart']['eta_minutes']} minutes. "
+        await self._say(
+            "preview",
+            intro,
+            items=items,
+            restaurant=preview["cart"]["restaurant_name"],
+            total=preview["total"],
+            minutes=preview["cart"]["eta_minutes"],
+            reasons=reasons_text(self.chat.language, reasons),
         )
-        if reasons:
-            text += " ".join(reasons) + " "
-        await self._say(text + "Shall I place this order? Reply yes, or tell me what to change.")
 
     async def _place_order(self, pending: dict) -> None:
         ok, result = await self._call(
@@ -186,24 +198,16 @@ class Genie:
             {"confirmation_id": pending["confirmation_id"], "second_yes": pending["second_yes"]},
         )
         if ok:
-            await self._say(
-                f"Order placed with {result['restaurant_name']}. It should arrive in about "
-                f"{result['eta_minutes']} minutes. You can cancel until they start cooking."
-            )
+            await self._say("placed", restaurant=result["restaurant_name"], minutes=result["eta_minutes"])
         elif "SECOND_YES_REQUIRED" in result:
             self.chat.pending = pending | {"second_yes": True}
-            reasons = " ".join(pending["reasons"])
-            await self._say(
-                f"Just checking, because it's a bigger order. {reasons} Do you still want it? Reply yes."
-            )
+            await self._say("second_yes", reasons=reasons_text(self.chat.language, pending["reasons"]))
         else:  # it expired, or the cart changed in another tab: show a fresh preview
             ok, preview = await self._call("preview_order", {})
             if ok:
-                await self._ask_for_yes(
-                    preview, "Something changed since that preview, so here it is again. "
-                )
+                await self._ask_for_yes(preview, say(self.chat.language, "changed"))
             else:
-                await self._say(f"I couldn't place that order. {plain(result)}")
+                await self._say("failed", why=plain(result))
 
     # ---------- tools ----------
     async def _call(self, name: str, arguments: dict, show: bool = True) -> tuple[bool, dict | str]:

@@ -1,17 +1,31 @@
-"""Things we read from the user's message in code, because they matter too much to leave to an AI."""
+"""Things we read from the user's message in code, because they matter too much to leave to an AI.
+
+English, Hinglish ("haan kar do") and Hindi script all work.
+"""
 
 import re
 
+from app.genie.say import ENGLISH, HINGLISH
+from app.services.hindi import has_hindi_script, to_latin
+
+
+def _words(text: str) -> list[str]:
+    """Words in any script, so a word we can't read is noticed and not skipped."""
+    text = to_latin(text).lower().replace("'", "").replace("\u2019", "")
+    return re.findall(r"[^\W_]+", text)
+
+
 _YES = {
     "yes", "yeah", "yep", "yup", "y", "ok", "okay", "sure", "confirm", "confirmed", "proceed", "go",
-    "haan", "han", "ji", "theek", "thik",
+    "haan", "han", "haanji", "hanji", "ji", "theek", "thik", "bilkul", "pakka", "chalega", "kardo",
 }  # fmt: skip
 _FIRM_YES = {"yes", "yeah", "yep", "yup", "confirm", "confirmed", "haan"}
 # Words that can go along with a yes without changing what it means. "ha" is here and not above
 # because "ha ha" is a laugh, not an order.
 _YES_FILLER = {
-    "please", "it", "the", "this", "that", "order", "place", "ahead", "do", "now", "thanks", "thank",
+    "please", "it", "the", "this", "that", "order", "place", "ahead", "now", "thanks", "thank",
     "you", "for", "again", "i", "am", "to", "with", "kar", "karo", "hai", "and", "ha", "haa",
+    "dedo", "mangwado", "bhejdo", "bhai", "yaar", "accha", "acha", "jaldi", "ye", "yeh",
 }  # fmt: skip
 
 
@@ -21,12 +35,16 @@ def is_clear_yes(text: str) -> bool:
     "yes please" counts. "yes but make it two" doesn't, because it has words we don't expect
     in a plain yes. When in doubt the answer is False, and the user is simply asked again.
     """
-    words = re.findall(r"[a-z]+", text.lower().replace("'", ""))
+    # "do" is tricky: "haan kar do" is "yes, do it", but "haan do" can be "yes, two".
+    # So it only counts as part of these phrases.
+    joined = " ".join(_words(text))
+    joined = re.sub(r"\b(kar|de|mangwa|bhej) do\b", r"\1do", joined)
+    words = re.sub(r"\bdo (it|this|that)\b", r"\1", joined).split()
     if not words or re.search(r"[\d?]", text):
         return False
     if {"thanks", "thank"} & set(words) and not _FIRM_YES & set(words):
         return False  # "ok thanks" often means "never mind"
-    says_yes = bool(_YES & set(words)) or words[:2] == ["place", "it"] or words[:2] == ["order", "it"]
+    says_yes = bool(_YES & set(words)) or words[:2] in (["place", "it"], ["order", "it"], ["order", "karo"])
     return says_yes and set(words) <= _YES | _YES_FILLER
 
 
@@ -39,36 +57,60 @@ _VAGUE = set(
     eating have having food foods meal dish dishes snack dinner lunch breakfast hungry starving very really so
     nice good great best tasty yummy delicious tell what should feel feeling mood in
     kuch khana khane khaana ka ko accha acha achha chahiye mujhe bhook bhookh lagi hai mangwao mangao karo kar
-    do dedo de khilao
+    do dedo de khilao kuchh kya khau khaun khaye khaaye batao bata aaj raat bhi hum hume humein liye ke bahut
+    bohot yaar bhai chalo hoon mann mera
     """.split()
 )
 # ...and it must have at least one of these, so "hi" and "can you order for me" still go to the AI.
 _WANTS_FOOD = set(
     """
     something hungry starving food foods meal dish dishes snack dinner lunch breakfast eat eating
-    kuch khana khaana khane bhook bhookh
+    kuch kuchh khana khaana khane khau khaun khaye khaaye bhook bhookh
     """.split()
 )
-_HINGLISH = {"kuch", "khana", "khaana", "khane", "chahiye", "mujhe", "bhook", "bhookh", "hai", "karo"}
 
 
-def vague_question(text: str) -> str | None:
-    """One question to ask when a message doesn't say what food they want, or None if it does."""
-    words = set(re.findall(r"[a-z0-9]+", text.lower().replace("'", "").replace("\u2019", "")))
-    if not words <= _VAGUE or not words & _WANTS_FOOD:
-        return None
-    if words & _HINGLISH:
-        return "Zaroor! Kya khane ka mann hai: kuch spicy, kuch light, kuch meetha, ya koi khaas dish?"
-    return "Happy to help! What are you in the mood for: spicy, light, sweet, or a dish you have in mind?"
+def is_vague(text: str) -> bool:
+    """True if a message asks for food but doesn't say what kind."""
+    words = set(_words(text))
+    return words <= _VAGUE and bool(words & _WANTS_FOOD)
 
 
-_VEG = r"(jain|vegans?|vegetarians?|veg|eggetarian)"
+_HINGLISH_WORDS = set(
+    """
+    kuch kuchh khana khaana khane chahiye mujhe mujhko humein hume bhook bhookh hai hain hoon haan haanji
+    hanji nahi nahin kya kyun karo kardo mangwa mangwao mangao aur bina teekha tikha meetha sasta jaldi
+    accha acha theek thik bhai yaar batao bolo dikhao wala wali wale ji ek mera meri liye abhi aaj hatao
+    badal badlo lao dena dedo thoda zyada bahut bohot shakahari
+    """.split()
+)
+_ENGLISH_WORDS = set(
+    "i im ive the my want need would what which show find give is are can could with some".split()
+)
+# The page sends these when a button is pressed, so they say nothing about the person's language.
+_BUTTON = re.compile(r"Preview my order|Order the .+ from .+, ₹\d+")
+
+
+def language(text: str, before: str = ENGLISH) -> str:
+    """The language to answer in. A short "yes" or "masala dosa" keeps the one we were using."""
+    if has_hindi_script(text) or set(_words(text)) & _HINGLISH_WORDS:
+        return HINGLISH
+    if set(_words(text)) & _ENGLISH_WORDS and not _BUTTON.fullmatch(text.strip()):
+        return ENGLISH
+    return before
+
+
+_VEG = r"(jain|vegans?|vegetarians?|veg|eggetarian|shakahari)"
 _DIET = [
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
         rf"\b(?:i\s+am|i'?m|we\s+are|we'?re|mai|main|hum)\s+(?:a\s+|an\s+|strictly\s+|strict\s+|pure\s+)*{_VEG}\b",
         rf"\b(?:i|we)\s+(?:only\s+eat|eat\s+only)\s+(?:pure\s+)?{_VEG}\b",
         rf"\bpure\s+{_VEG}\b",
+        # "shakahari hoon", "sirf veg khata hoon", "non veg nahi khati"
+        rf"(?<!non )(?<!non-)\b{_VEG}\s+(?:hoon|hun|hu)\b",
+        rf"\b(?:sirf|only)\s+{_VEG}\s+(?:khana\s+|khaana\s+)?kha\w*t\w+",
+        r"\b(meat|non[- ]?veg)\s+(?:bilkul\s+)?(?:nahi|nahin|mat)\b",
         r"\b(?:no|without|(?:don'?t|do\s+not|can'?t|cannot|never)\s+eat)\s+(?:any\s+)?(meat|non[- ]?veg)\b",
     )
 ]
@@ -77,7 +119,8 @@ STRICTEST_FIRST = ("jain", "veg", "eggetarian")
 
 def mentioned_diet(text: str) -> str | None:
     """'I'm vegetarian' -> 'veg'. Only statements about the person, so 'a veg pizza' doesn't count."""
-    said = [m.group(1).lower() for p in _DIET if (m := p.search(text.replace("\u2019", "'")))]
+    text = to_latin(text).replace("\u2019", "'")
+    said = [m.group(1).lower() for p in _DIET if (m := p.search(text))]
     diets = {word if word in ("jain", "eggetarian") else "veg" for word in said}
     return next((d for d in STRICTEST_FIRST if d in diets), None)
 
@@ -87,4 +130,4 @@ def stricter_diet(a: str | None, b: str | None) -> str | None:
 
 
 def is_vegan(text: str) -> bool:
-    return bool(re.search(r"\bvegan\b", text, re.IGNORECASE))
+    return bool(re.search(r"\bvegan\b", to_latin(text), re.IGNORECASE))

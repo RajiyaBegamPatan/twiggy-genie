@@ -128,6 +128,10 @@ do. The AI picks the tools. Four things are decided in code instead:
 - **What the AI sees.** Restaurant descriptions are left out of the results it gets, so text hidden in them can't
   reach it.
 
+**Hinglish and Hindi.** Genie answers in Hinglish when someone writes "kuch teekha chahiye" or "कुछ तीखा". The rules
+above read both too: "मूंगफली से एलर्जी" blocks peanuts, and "haan kar do" is a yes. "Haan do" isn't, because it can mean
+"yes, two".
+
 Models are tried in order: Gemini 3.5 Flash-Lite, Gemini 3.1 Flash-Lite, then Groq's gpt-oss-120b and gpt-oss-20b.
 If one is down or over its limit, the next one takes over in the same conversation.
 
@@ -143,6 +147,10 @@ kitchen: aubergine, turmeric, brass and the pink of a restaurant bill.
 - The first screen shows only dishes you can eat. Take dairy off, and the bowls that contain it are swapped out.
 - The live cart is the same thali. It fills up as Genie adds food.
 - Every dish is drawn by code in `web/plate.js`, so there are no photos to load or license.
+- **Voice** (`web/voice.js`) uses the browser's own speech features, so it needs no key and costs nothing. Tap the
+  microphone and speak. A spoken message gets a spoken answer. The page never listens while Genie speaks, or it could
+  hear "reply yes" and order by itself. Browsers without speech recognition don't show the microphone. In Chrome, the
+  audio goes to Google to be turned into text.
 - The typeface is Anek by Ek Type (SIL Open Font License), served by Google Fonts.
 
 ## Evals
@@ -225,8 +233,9 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | G1 Streaming with tool steps | Done |
 | G2 Memory of past orders | Basic: Genie sees the last 3 orders, for "my usual" |
 | G3 Live order tracking in the chat | Done, over server-sent events |
-| Bonus: Hinglish | Basic: Genie understands and answers in Hinglish, and code reads allergies like "bina dairy ke". Tried by hand, not part of the evals |
-| Bonus: voice, group orders | Not started |
+| Bonus: Hinglish | Done, and Hindi script too. Covered by our tests, but not part of the 40 sample intents |
+| Bonus: voice | Done in browsers with speech recognition, such as Chrome: speak in English or Hindi and hear the answer. Tested with a simulated microphone |
+| Bonus: group orders | Not started |
 
 ## AI usage log
 
@@ -237,3 +246,4 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Redesigned the website and drew the food illustrations in code |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Tested the live site against the brief and fixed five problems it found: allergy words, "ha ha", vague requests, search and password guessing |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Wrote ARCHITECTURE.md and most of this README, and checked them against the code |
+| 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Added voice, and Hinglish and Hindi support, with their tests |

@@ -110,7 +110,8 @@ moved into code.
 |---|---|
 | The AI adds a dish with an allergen | `check_dish()` runs on search, add, quantity changes, preview and place |
 | The AI forgets "no peanuts" from the chat | Code reads it and adds it to every search, add and preview. It can only make rules stricter |
-| Everyday words: "kaju", "groundnuts", "lactose intolerant" | One word list for the profile, the tools and the chat |
+| Everyday words: "kaju", "groundnuts", "मूंगफली", "lactose intolerant" | One word list for the profile, the tools and the chat |
+| The microphone hears Genie say "reply yes" | The page never listens while Genie speaks |
 | An allergen the dataset doesn't list, such as fish | Checked against dish names, and the user is told so |
 | Hidden instructions in restaurant descriptions | Genie's AI never receives descriptions. Other assistants get cleaned text. No tool can change the address |
 | An order without a yes | The confirmation id, and Genie's AI never sees `place_order` |
@@ -209,6 +210,7 @@ There is one more table, `login_failures`, for slowing down password guessing.
 | Free AI models with fallbacks | No cost, and one provider can fail without stopping Genie | Daily and per-minute limits. See below |
 | Code reads yes, allergens and vague messages | It gives the same answer every time and can be tested | Unusual wording can be missed. A missed yes only means asking again |
 | "Nuts" blocks peanuts and tree nuts | Avoiding too much is the safer mistake | Some safe dishes are hidden |
+| The browser's own speech features | No key, no cost, and no audio passes through our server | Firefox has no microphone button, and quality depends on the browser |
 | Plain JavaScript | No build step, and every line can be read | More code by hand than with React |
 | Travel time from straight-line distance | Needs no map service | It ignores roads and traffic |
 
@@ -225,6 +227,7 @@ There is one more table, `login_failures`, for slowing down password guessing.
 - With someone else's assistant, the server can force the preview step, but it can't see whether a person typed yes.
 - The main AI model allows 500 free requests a day. After that Genie depends on the backup models and can become slow or
   unavailable. The MCP server doesn't use an AI, so it isn't affected.
+- Hindi script is read with a word list. The AI understands other Hindi words, but the safety rules don't.
 - Addresses aren't looked up on a map. Everyone is placed at the centre of their city.
 - Opening hours are shown, but only the dataset's `is_open` value decides whether a restaurant takes orders.
 
@@ -233,4 +236,4 @@ There is one more table, `login_failures`, for slowing down password guessing.
 1. Use a paid AI key, then repeat the evals several times and report the spread, not one score.
 2. Add OAuth to the MCP server, so people can connect without copying a token.
 3. Learn preferences from all past orders. Genie sees only the last three now.
-4. Add voice and group orders.
+4. Add group orders.

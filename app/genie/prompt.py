@@ -1,5 +1,6 @@
 """What we tell the AI. Safety doesn't depend on this text; the rules live in code."""
 
+from app.genie.say import HINGLISH
 from app.schemas import CartOut, OrderOut, ProfileOut
 
 RULES = """\
@@ -43,11 +44,17 @@ Style: short, warm, plain sentences. No tables, no headings, no dish ids. Prices
 Reply in the language the user writes in."""
 
 
-def system_prompt(
-    profile: ProfileOut, cart: CartOut, recent: list[OrderOut], allergens: list[str], diet: str | None
-):
+HINGLISH_RULES = """
+- This user speaks Hindi or Hinglish. Reply in simple Hinglish with English letters, like "Ye mil gaya", \
+even if they write in Hindi script.
+- Search with the English menu words. "teekha" is min_spice 3, "sasta" is a low price, and "do dosa" is \
+quantity 2."""
+
+
+def system_prompt(profile: ProfileOut, cart: CartOut, recent: list[OrderOut], chat):
+    allergens, diet = chat.allergens, chat.diet
     lines = [
-        RULES,
+        RULES + (HINGLISH_RULES if chat.language == HINGLISH else ""),
         "",
         "User",
         f"- City: {profile.city}. Diet: {profile.diet}. Allergens: {', '.join(profile.allergens) or 'none'}.",

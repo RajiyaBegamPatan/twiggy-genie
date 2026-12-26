@@ -19,6 +19,7 @@ from app.services.guardrails import (
     unknown_allergen_notes,
     without_avoid_phrases,
 )
+from app.services.hindi import to_latin
 from app.services.sanitize import clean_description
 
 DISHES_PER_RESTAURANT = 4
@@ -100,7 +101,7 @@ def dish_out(user: User, dish: Dish, travel: int) -> DishOut:
 
 def _words(text: str) -> list[str]:
     """'Paneer Biryanis' -> ['paneer', 'biryani'], so plurals still match."""
-    words = re.findall(r"[a-z0-9]+", text.lower())
+    words = re.findall(r"[^\W_]+", text.lower())
     return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words]
 
 
@@ -110,6 +111,7 @@ def _read_query(f: SearchFilters) -> SearchFilters:
     Otherwise we would look for a dish called "vegetarian dinner dairy free" and find nothing.
     This only ever adds restrictions. It never removes one.
     """
+    f = replace(f, query=to_latin(f.query))
     words = set(_words(f.query))
     allergens = {*f.extra.allergens, *mentioned_allergens(f.query)}
     if "vegan" in words:

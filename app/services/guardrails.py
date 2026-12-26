@@ -10,6 +10,7 @@ from difflib import get_close_matches
 from app.config import get_settings
 from app.errors import TwiggyError
 from app.models import Dish, Restaurant, User
+from app.services.hindi import to_latin
 
 DIETS = ("veg", "jain", "eggetarian", "nonveg")
 KNOWN_ALLERGENS = ("dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut")
@@ -32,11 +33,11 @@ DIET_ALIASES = {
 
 # What people call things, for each name used in the dataset.
 ALLERGEN_WORDS = {
-    "dairy": ["dairy", "milk", "buttermilk", "lactose", "doodh", "cheese", "paneer", "butter", "ghee", "curd",
-              "dahi", "yogurt", "yoghurt", "cream"],
-    "egg": ["egg", "anda"],
+    "dairy": ["dairy", "milk", "buttermilk", "lactose", "doodh", "dudh", "cheese", "paneer", "butter", "ghee",
+              "curd",              "dahi", "yogurt", "yoghurt", "cream"],
+    "egg": ["egg", "anda", "ande"],
     "gluten": ["gluten", "wheat", "maida", "atta", "coeliac", "celiac"],
-    "peanut": ["peanut", "peanut butter", "groundnut", "moongphali", "mungfali"],
+    "peanut": ["peanut", "peanut butter", "groundnut", "moongphali", "moongfali", "mungphali", "mungfali"],
     "shellfish": ["shellfish", "prawn", "shrimp", "crab", "lobster", "jhinga", "seafood"],
     "soy": ["soy", "soya", "soybean", "tofu"],
     "tree_nut": ["tree nut", "cashew", "kaju", "almond", "badam", "walnut", "akhrot", "pistachio", "pista",
@@ -46,7 +47,7 @@ WORD_TO_ALLERGENS = {word: [name] for name, words in ALLERGEN_WORDS.items() for 
 # "nuts" is unclear, so we take the safe reading and block both kinds.
 WORD_TO_ALLERGENS["nut"] = ["peanut", "tree_nut"]
 # The dataset doesn't list fish, so it's checked by dish name, like any other unknown allergen.
-WORD_TO_ALLERGENS["fish"] = ["fish"]
+WORD_TO_ALLERGENS |= {word: ["fish"] for word in ("fish", "machli", "machhli")}
 WORD_TO_ALLERGENS["seafood"] = ["fish", "shellfish"]
 
 
@@ -77,7 +78,7 @@ def normalise_allergens(values: list[str]) -> list[str]:
     """'Cashews' -> 'tree_nut'. A word we don't know is kept, so it can be checked by dish name."""
     result: set[str] = set()
     for value in values:
-        text = " ".join(value.lower().replace("_", " ").split())
+        text = " ".join(to_latin(value).lower().replace("_", " ").split())
         if not text:
             continue
         typo = get_close_matches(text.removesuffix("s"), WORD_TO_ALLERGENS, n=1, cutoff=0.85)
@@ -185,8 +186,12 @@ AVOID_PHRASE = re.compile(
             # "no peanuts", "without eggs", "don't want soy", "bina dairy ke"
             rf"\b(?:no|without|avoid|avoiding|skip|hate|bina|nothing|{_NOT}\s+(?:want|like|add|include|use))\s+"
             rf"{_LINK}{_list_of(_PLAIN)}\b",
-            # "gluten free", "dairy ke bina", "peanuts mat dalna", "eggless"
-            rf"\b{_list_of(_PLAIN)}(?:[\s-]*free|\s+ke\s+bina|\s+(?:nahi|nahin|mat))\b",
+            # "gluten free", "dairy ke bina", "peanuts mat dalna", "doodh wali cheez nahi", "soya na ho"
+            rf"\b{_list_of(_PLAIN)}(?:[\s-]*free|\s+ke\s+bina|\s+avoid|"
+            r"(?:\s+(?:wal[aie]|bhi|bilkul|kuch|cheez\w*|dish\w*))*\s+(?:nahi|nahin|mat|na\s+(?:ho|d|m)\w*))\b",
+            # "dairy se problem hai", "doodh suit nahi karta"
+            rf"\b{_list_of(_FOOD)}\s+(?:se\s+(?:\w+\s+)?(?:problem|dikkat|pareshani)|"
+            r"(?:suit|hajam|hazam|digest)\s+(?:nahi|nahin))\b",
             r"\beggless\b",
         ]
     ),
@@ -197,7 +202,7 @@ _ALLERGY = re.compile(r"\b(?:allerg|intoleran|anaphyla|coeliac|celiac)", re.IGNO
 
 def mentioned_allergens(text: str) -> list[str]:
     """'no peanuts or dairy, gluten free' -> ['dairy', 'gluten', 'peanut']"""
-    text = text.replace("\u2019", "'")  # the curly apostrophe phones type
+    text = to_latin(text).replace("\u2019", "'")  # the curly apostrophe phones type
     found: set[str] = set()
     for match in AVOID_PHRASE.finditer(text):
         found |= {"egg"} if match.group().lower() == "eggless" else _allergens_in(match.group())
@@ -209,4 +214,4 @@ def mentioned_allergens(text: str) -> list[str]:
 
 def without_avoid_phrases(text: str) -> str:
     """What's left to search for: 'dosa, no peanuts' -> 'dosa, '"""
-    return AVOID_PHRASE.sub(" ", text.replace("\u2019", "'"))
+    return AVOID_PHRASE.sub(" ", to_latin(text).replace("\u2019", "'"))
