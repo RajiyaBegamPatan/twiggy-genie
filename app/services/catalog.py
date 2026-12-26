@@ -311,6 +311,14 @@ def search(session: Session, user: User, f: SearchFilters) -> SearchOut:
         shown = [dish_out(user, d, travel[r.id]) for d in dishes[:DISHES_PER_RESTAURANT]]
         results.append(SearchHit(**restaurant_out(user, r).model_dump(), dishes=shown))
 
+    if occasion and not results:
+        other = search(session, user, replace(f, good_for=None))
+        if other.results:
+            other.notes.insert(
+                0, f"Nothing here suits {occasion.replace('_', ' ')}, but these match the rest."
+            )
+        return other
+
     notes = []
     if f.max_price is None and user.budget:
         notes.append(f"Used the user's default budget of ₹{user.budget} as the maximum dish price.")

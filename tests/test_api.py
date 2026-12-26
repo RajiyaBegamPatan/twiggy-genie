@@ -251,3 +251,10 @@ def test_occasions_only_name_real_dishes():
 def test_good_for_now_says_the_time(new_user):
     found = new_user().call("search_restaurants", good_for="now")
     assert found["applied"]["good_for"] in moments.DISHES and "in India" in " ".join(found["notes"])
+
+
+def test_other_dishes_are_shown_when_none_suit_the_occasion(new_user):
+    user = new_user(city="Bengaluru")
+    found = user.call("search_restaurants", query="gulab jamun", good_for="breakfast")
+    assert "Gulab Jamun" in found["results"][0]["dishes"][0]["name"]
+    assert "Nothing here suits breakfast" in found["notes"][0]

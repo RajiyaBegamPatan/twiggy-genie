@@ -90,7 +90,7 @@ Then ask your assistant: "Find me something spicy under ₹300 on Twiggy."
 
 | Tool | What it does |
 |---|---|
-| `search_restaurants` | Safe dishes in the user's city, by text, cuisine, price, rating, spice or delivery time |
+| `search_restaurants` | Safe dishes in the user's city, by text, cuisine, price, rating, spice, delivery time, or what suits a meal or the weather |
 | `get_menu` | Full menu, with `allowed: false` on dishes this user can't have |
 | `add_to_cart` | Adds a dish, or refuses it with a reason |
 | `update_cart_item` | Sets a quantity, or 0 to remove (an extra tool, for "make it two") |
@@ -107,6 +107,7 @@ Then ask your assistant: "Find me something spicy under ₹300 on Twiggy."
 - After 5 wrong passwords from one address, that account's login waits 15 minutes.
 - A confirmation id belongs to one user and one exact cart, expires after 10 minutes and works once.
 - Above ₹2,000, or above the user's own budget, the first `place_order` is refused and needs a second yes.
+- A cart holds one restaurant. The first try to replace it is refused, so the user can be asked before anything is lost.
 - Closed restaurants and restaurants in other cities can't take orders.
 - Hidden instructions are removed from restaurant descriptions, and no tool can change the delivery address.
 
@@ -116,7 +117,7 @@ see whether a person really typed "yes".
 ## How Genie works
 
 Genie (`app/genie/`) is an ordinary MCP client. It uses the user's own token, so it can do only what that user can
-do. The AI picks the tools. Five things are decided in code instead:
+do. The AI picks the tools. Six things are decided in code instead:
 
 - **Placing an order.** The AI is never given `place_order`. Code calls it, and only when the user's very next
   message after a preview is a plain yes. "Yes but make it three" goes back to the AI and gets a new preview.
@@ -125,10 +126,16 @@ do. The AI picks the tools. Five things are decided in code instead:
   "kaju", "lactose intolerant" or "mujhe peanuts se allergy hai".
 - **When to ask.** If a message doesn't say what food they want ("I'm hungry"), code asks one question. If the answer
   is vague too, the AI picks something, so nobody is asked twice.
+- **Losing dishes.** Asking for a dish from another restaurant never empties the cart by itself. If the AI tries, code
+  puts everything back and asks. "Swap the dosa for biryani" counts as permission, and Genie says what it took out.
 - **What counts as ordered.** If the AI says an order was placed when it wasn't, code takes that back and shows the
   real preview. An almost-yes, like "ok thanks", gets the preview again.
 - **What the AI sees.** Restaurant descriptions are left out of the results it gets, so text hidden in them can't
   reach it.
+
+**Suggestions.** "What's good for dinner now?", "it's raining" or "bahut garmi hai" get dishes that suit the time in India
+or the weather the user mentions. The dataset doesn't say when dishes are eaten, so the lists in
+`app/services/moments.py` are our own choice. We don't look up the real weather.
 
 **Hinglish and Hindi.** Genie answers in Hinglish when someone writes "kuch teekha chahiye" or "कुछ तीखा". The rules
 above read both too: "मूंगफली से एलर्जी" blocks peanuts, and "haan kar do" is a yes. "Haan do" isn't, because it can mean
@@ -218,6 +225,8 @@ How the sample intents are judged:
 | After a preview, "haan do" got "your order is confirmed", but nothing was ordered | The AI made it up | Code checks such claims, and handles an almost-yes without the AI |
 | "Make it two" with an empty cart got random food (gpt-6-luna) | Left to the AI | Code asks when there is nothing to change |
 | "Popular vegetarian dishes" found nothing | Search looked for a dish called "popular" | Words like "popular" and "recommended" are ignored |
+| "I want to eat biryani" silently removed the dosa already in the cart, 6 times out of 6 | The rule was only in the tool's description | Code refuses the first try, puts the cart back and asks |
+| After we added suggestions, "jain food, gluten free" stopped being ordered | The AI used the new "suits dinner" filter for everything | Code offers that filter only when the user asks for a suggestion |
 | Some replies took 17 seconds | A stalled model | Wait 8 seconds instead of 15 before using the next model |
 
 We changed Genie after seeing these results, so the final score is not a blind test.
@@ -249,6 +258,7 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | G3 Live order tracking in the chat | Done, over server-sent events |
 | Bonus: Hinglish | Done, and Hindi script too. Covered by our tests, but not part of the 40 sample intents |
 | Bonus: voice | Done: speak in English, Hindi or both, and hear the answer. Tested with recorded speech played into the page's recorder, not yet with a person at a real microphone |
+| Bonus: suggestions by time or weather | Done. The time is real, the weather is what the user says |
 | Bonus: group orders | Not started |
 
 ## AI usage log
@@ -262,4 +272,5 @@ set `TEST_DATABASE_URL` and run `pytest`.
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Wrote ARCHITECTURE.md and most of this README, and checked them against the code |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6), gpt-image-2 | Replaced the drawn dishes with AI-made photos, and added ElevenLabs for speaking and listening |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Compared gpt-6-luna with Gemini on the evals and made it the main model |
+| 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Checked every requirement on the live site, fixed the silently replaced cart we had noticed while using it, and added suggestions by time or weather |
 | 26 Dec 2026 | Claude Code (Claude Opus 5.6) | Added voice, and Hinglish and Hindi support, with their tests |

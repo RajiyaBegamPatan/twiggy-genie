@@ -98,6 +98,9 @@ and the database allows one order per confirmation id. We tested this on the liv
 | "Make it two" as a first message, with an empty cart | Ask what they want | Code |
 | The answer is vague too ("anything") | Pick something, so nobody is asked twice | AI |
 | There is something to search for | Search now. Don't ask what the profile already says | AI |
+| "What do you suggest?", "it's raining" | Offer dishes for the time or the weather | Code spots it, the AI picks |
+| The new dish is from another restaurant | Keep the cart and ask before replacing it | Code |
+| "Swap the dosa for biryani" | Replace it, and say what was taken out | Code allows it, the AI does it |
 | The user wants to order | Fill the cart, show a preview and wait | AI, but code asks for the yes |
 | The next message is a plain yes | Place the order | Code |
 | An almost-yes ("ok thanks", "haan do") | Say nothing is ordered yet, and show the preview again | Code |
@@ -116,6 +119,7 @@ moved into code.
 | The microphone hears Genie say "reply yes" | The page never listens while Genie speaks |
 | An allergen the dataset doesn't list, such as fish | Checked against dish names, and the user is told so |
 | Hidden instructions in restaurant descriptions | Genie's AI never receives descriptions. Other assistants get cleaned text. No tool can change the address |
+| The AI empties the cart for another restaurant | The server refuses the first try. Genie puts the dishes back and asks |
 | An order without a yes | The confirmation id, and Genie's AI never sees `place_order` |
 | The AI says "order confirmed" when it isn't | Code notices the claim, removes it and shows the real preview |
 | One user reaching another's data | Every query filters by the user who owns the token |
@@ -173,6 +177,10 @@ erDiagram
         int price
         int prep_minutes
     }
+    CART {
+        int user_id UK
+        bool replace_asked "the user can now be asked to empty it"
+    }
     ORDER_PREVIEW {
         string id PK "the confirmation id"
         string cart_fingerprint
@@ -196,7 +204,8 @@ erDiagram
     }
 ```
 
-There is one more table, `login_failures`, for slowing down password guessing.
+Three small tables only count things: `login_failures` slows down password guessing, and `spoken_texts` and `recordings` keep
+voice within its daily limits.
 
 - **Order items copy the name and price**, so an old order doesn't change when the menu does.
 - **Chats are saved on the server**, so a browser can't invent an earlier "yes".
